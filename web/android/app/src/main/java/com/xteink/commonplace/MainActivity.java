@@ -2,9 +2,11 @@ package com.xteink.commonplace;
 
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.webkit.HttpAuthHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
@@ -16,6 +18,9 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
 import com.getcapacitor.BridgeWebViewClient;
+import com.google.android.gms.common.moduleinstall.ModuleInstall;
+import com.google.android.gms.common.moduleinstall.ModuleInstallRequest;
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanner;
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions;
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning;
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult;
@@ -26,6 +31,9 @@ import java.util.List;
 
 public class MainActivity extends BridgeActivity {
 
+    private static final String TAG = "PageScanner";
+
+    private GmsDocumentScanner pageScanner;
     private ActivityResultLauncher<IntentSenderRequest> pageScanLauncher;
     // The web page's file input waiting for a scanned page. A WebView opens no
     // further file chooser until the previous one has been answered, so every
@@ -39,6 +47,22 @@ public class MainActivity extends BridgeActivity {
         // Must be registered before the activity starts.
         pageScanLauncher = registerForActivityResult(
             new ActivityResultContracts.StartIntentSenderForResult(), this::onPageScanned);
+
+        pageScanner = GmsDocumentScanning.getClient(new GmsDocumentScannerOptions.Builder()
+            // The scanner's own crop tool then also works on a photo taken earlier.
+            .setGalleryImportAllowed(true)
+            // The form attaches one image per passage.
+            .setPageLimit(1)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            // Crop and rotate, filters, and shadow/stain/finger removal.
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build());
+        // The scanner is downloaded by Google Play services on demand, and a
+        // scan asked for before that finishes fails. Asking now means it is
+        // there by the time "Take photo" is tapped, not on the second try.
+        ModuleInstall.getClient(this)
+            .installModules(ModuleInstallRequest.newBuilder().addApi(pageScanner).build())
+            .addOnFailureListener(error -> Log.w(TAG, "Could not request the page scanner module", error));
 
         // NPM fronts the UI host with an HTTP Basic Auth Access List. A WebView
         // only applies credentials embedded in server.url to the MAIN frame — not
@@ -91,21 +115,15 @@ public class MainActivity extends BridgeActivity {
         }
         pendingPageScan = callback;
 
-        GmsDocumentScannerOptions options = new GmsDocumentScannerOptions.Builder()
-            // The scanner's own crop tool then also works on a photo taken earlier.
-            .setGalleryImportAllowed(true)
-            // The form attaches one image per passage.
-            .setPageLimit(1)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            // Crop and rotate, filters, and shadow/stain/finger removal.
-            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-            .build();
-
-        GmsDocumentScanning.getClient(options)
+        pageScanner
             .getStartScanIntent(this)
             .addOnSuccessListener(intentSender ->
                 pageScanLauncher.launch(new IntentSenderRequest.Builder(intentSender).build()))
             .addOnFailureListener(error -> {
+                // Said out loud: a camera opening where a scanner was expected
+                // otherwise looks like the feature is simply missing.
+                Log.w(TAG, "Page scanner could not start, using the camera", error);
+                Toast.makeText(this, "Page scanner not ready, using the camera", Toast.LENGTH_SHORT).show();
                 pendingPageScan = null;
                 fallback.run();
             });

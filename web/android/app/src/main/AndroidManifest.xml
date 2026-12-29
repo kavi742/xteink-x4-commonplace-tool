@@ -36,6 +36,14 @@
         </provider>
     </application>
 
+    <!-- Without this, Android 11+ hides the camera app from the WebView's
+         "take a photo" file input, and it silently opens a file picker. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

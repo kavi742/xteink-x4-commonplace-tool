@@ -40,7 +40,7 @@ When you read a physical book:
 - **Photograph a passage** and it is archived, OCR'd and searchable like a device screenshot. In the Android app, **Take photo** opens Google's document scanner instead of the bare camera: it captures the page automatically, lets you crop by dragging the corners, rotate and filter, and can import a photo you took earlier. In a browser the same button opens the plain camera.
 - **Books on your TBR list** move to *reading* on the first page logged and *done* on the last.
 
-The barcode scanner uses the phone's camera from the web page, so it needs https and a browser that can read barcodes (Chrome on Android, and the Android app once rebuilt with the camera permission). The page scanner needs Google Play services and Android 6.0 or later, which is now the app's minimum.
+The barcode scanner uses the phone's camera from the web page, so it needs https and a browser that can read barcodes (Chrome on Android, and the Android app). The page scanner needs Google Play services and Android 6.0 or later, which is now the app's minimum.
 
 **No custom firmware. No app to install. Just press the button.**
 

@@ -31,7 +31,7 @@ Homelab service (Python + Docker, Debian server) that:
 - **Clippings are a separate protocol from kosync** — `clippings.py` serves `GET/PUT /api/v1/clippings/{document}`, not extra fields on the progress payload. `revision` is a globally monotonic server-assigned counter that doubles as the pagination cursor; every write (including an update or a tombstone) takes a fresh revision so other devices notice it. Deletes are tombstones, never row removals, or the id would resurrect from the device on the next sync. Uploads are validated against the firmware's own decode limits (id 1–64 printable ASCII, text ≤ 4 KB, uint16/uint32 ranges) because an item the device cannot decode aborts its entire sync.
 - **A physical book is stored as a device's reading** — `paper.py` writes `progress_updates` rows under the document id `paper:<slug>` (device `Paper` / `paper`), an alias with `resolved_by='paper'`, and the reader's own edition count in `book_pages` (`source='paper'`). The page is kept verbatim in `progress`, so correcting the page count rescales earlier entries. Three consequences: entries can be backdated, so anything meaning "newest" orders by `timestamp`, not `id`; `_linked_documents` leaves `paper:` ids out, so a paperback's position is never served to a device; and `/api/devices` hides the pseudo-device. Photographed pages are JPEGs in `synced_screenshots` (`device_path='photo:…'`, `<date>-photo-NN.jpg`), which is why the image endpoint picks its media type from the suffix.
 - **The barcode scanner is web code, not a native plugin** — `BarcodeScanner.svelte` uses `getUserMedia` + the browser's `BarcodeDetector`. The APK loads the remote UI, so the only native part is the `CAMERA` permission in `AndroidManifest.xml` (Capacitor's WebView asks for it on demand). No fallback decoder is bundled: a browser without `BarcodeDetector` gets a message and the typed-ISBN path.
-- **The page scanner is hooked at the WebView file chooser, not a Capacitor plugin** — `MainActivity` swaps in a `BridgeWebChromeClient` whose `onShowFileChooser` answers `<input type="file" accept="image/*" capture>` with ML Kit's document scanner (`play-services-mlkit-document-scanner`, full mode: crop, rotate, filters, clean-up; gallery import on; one page) and returns the JPEG to the page as the chosen file, falling back to Capacitor's camera capture if the scanner cannot start. This needs no JS bridge (unverified on a server-loaded, Basic-Auth-fronted page) and no Capacitor upgrade (the plugins that wrap the same scanner start at Capacitor 7; the app is on 6). The library requires API 23 despite its docs saying 21, so `minSdkVersion` is 23. A WebView opens no further file chooser until the last one is answered, so every exit path calls `onReceiveValue`.
+- **The page scanner is hooked at the WebView file chooser, not a Capacitor plugin** — `MainActivity` swaps in a `BridgeWebChromeClient` whose `onShowFileChooser` answers `<input type="file" accept="image/*" capture>` with ML Kit's document scanner (`play-services-mlkit-document-scanner`, full mode: crop, rotate, filters, clean-up; gallery import on; one page) and returns the JPEG to the page as the chosen file, falling back to Capacitor's camera capture if the scanner cannot start. This needs no JS bridge (confirmed absent: `window.Capacitor` is undefined in the server-loaded page, so a plugin could not have been called at all) and no Capacitor upgrade (the plugins that wrap the same scanner start at Capacitor 7; the app is on 6). The library requires API 23 despite its docs saying 21, so `minSdkVersion` is 23. A WebView opens no further file chooser until the last one is answered, so every exit path calls `onReceiveValue`. The scanner is a Google Play services module downloaded on demand: `onCreate` asks for it through `ModuleInstall` so it is there before the first tap, and a failed start logs under the `PageScanner` tag and shows a toast before falling back. That fallback (Capacitor's camera capture) only finds a camera app because the manifest declares `<queries>` for `IMAGE_CAPTURE`; without it Android 11+ hides camera apps and the button opened a photo picker.
 - **Vault date sections are kept in date order** — `vault_writer._add_to_day` inserts a missing `## YYYY-MM-DD` section in order (newest first in `Reading Log.md`) instead of appending, because a backdated day appended last would collect everything written after it.
 - **Instapaper articles are a distinct `kind` on `document_aliases`**, not a separate table: `content_kind.py` classifies them by the device path recorded when the alias is created (`/Instapaper` by default, overridable via `ARTICLE_PATH_PREFIXES`). Articles collapse into a single `articles` pseudo-book in the UI, are excluded from completed-book counts but still counted in pages read, and skip Open Library lookups. Full design in `ARTICLES.md`.
 - **Unknown `/api/*` paths must 404 as JSON** — the SPA catch-all used to answer 200 `text/html` for any unmatched path, so CrossPoint's clipping probe parsed the HTML shell, failed, and reported an incompatible server instead of a missing endpoint. `_spa_fallback` now excludes `api/`.
@@ -113,7 +113,7 @@ test_scripts/
 | 11 — Clipping sync | done | `clippings.py` serves `/api/v1/clippings/{doc}` (sync_version 2); `clippings` table in state.db; `/clippings` page plus Screenshots/Highlights/Clippings tabs on each book page |
 | 12 — Instapaper articles | done | `content_kind.py` classifies by device path prefix; `kind` column on `document_aliases`, `vault_root` on `synced_screenshots`; articles collapse into one "Articles" pseudo-book, excluded from completed-book counts, included in pages read; `/articles` page with per-article sections. See `ARTICLES.md` |
 | 13 — Match method cleanup | tooling ready | `cleanup_match_switch.py` de-duplicates clippings and repairs error aliases after switching the device back to Filename. Not yet run: the switch has not been made |
-| 14 — Physical books | done, scanner untested on a device | `paper.py` + `/log/new`: log a page (backdatable), find the book by scanned/typed ISBN or title, photograph a passage, TBR hand-off (queued → reading → done). The barcode scanner needs the APK rebuilt with the `CAMERA` permission and has only been exercised against fakes; the page scanner compiles and packages (checked in the Jenkins container) but has never run on a phone |
+| 14 — Physical books | done | `paper.py` + `/log/new`: log a page (backdatable), find the book by scanned/typed ISBN or title, photograph a passage, TBR hand-off (queued → reading → done). Checked in an Android 15 emulator (Play services 26.49): the barcode scanner opens the camera after the permission prompt, and Take photo runs the document scanner through auto-capture, corner crop and review, handing the page a readable JPEG. Not checked on real hardware: decoding a printed barcode and OCR quality on a photographed page |
 
 ---
 
@@ -135,6 +135,35 @@ test_scripts/
 - FAT filesystem timestamps on the device may not be reliable — use current time as fallback for grouping screenshots by day.
 
 ---
+
+## Testing the Android app in an emulator
+
+The server has no display; the emulator runs headless and is driven with `adb`.
+The SDK is in `~/Android/Sdk`, AVDs in `~/.android/avd`, and `/dev/kvm` needs the
+`kvm` group (`sg kvm -c '...'` in a shell that predates the group change).
+
+```bash
+S=~/Android/Sdk
+sg kvm -c "ANDROID_SDK_ROOT=$S ANDROID_AVD_HOME=$HOME/.android/avd nice -n 10 \
+  $S/emulator/emulator -avd xteink35 -no-window -no-audio -no-boot-anim \
+  -gpu swiftshader_indirect -no-snapshot -cores 2 -memory 2048 \
+  -camera-back virtualscene -no-metrics"
+$S/platform-tools/adb install -r app-debug.apk       # a Jenkins build artifact
+$S/platform-tools/adb exec-out screencap -p > shot.png
+$S/platform-tools/adb shell input tap X Y
+```
+
+- Use `xteink35` (Android 15). The Android 14 image (`xteink`) ships Play services
+  23.18, where the document scanner reports "Feature not available"; the Android 15
+  image ships 24.23 and updates itself to current within a few minutes of booting,
+  restarting Play services (and killing an open scanner) when it does.
+- It takes about 3 GB of RAM on a host that has little to spare: stop it when done,
+  and do not run Gradle or the frontend tests alongside it.
+- Debug builds allow WebView remote debugging:
+  `adb forward tcp:9333 localabstract:webview_devtools_remote_$(adb shell pidof com.xteink.commonplace)`
+  then the DevTools protocol at `http://127.0.0.1:9333/json`.
+- A Jenkins-built APK points at the production server, so anything saved in the
+  emulator is saved for real.
 
 ## Running tests
 

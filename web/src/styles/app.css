@@ -146,7 +146,10 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent;touch-action:mani
   :root{--gap:.75rem}
   body{font-size:16px}
 
-  .app{grid-template-columns:1fr;height:100svh}
+  /* height stays 100% (from the base rule), not 100svh: the font control puts
+     `zoom` on <html>, which scales svh units, so at the default 1.1 the app was
+     10% taller than the screen and its last controls sat under the bottom bar. */
+  .app{grid-template-columns:1fr}
   .sidebar{display:none}
   .main{padding-bottom:calc(3.75rem + env(safe-area-inset-bottom))}
 
@@ -203,7 +206,6 @@ button,a,[role=button]{-webkit-tap-highlight-color:transparent;touch-action:mani
   body{font-size:14px}
 
   /* Keep grid layout but with a narrower sidebar */
-  .app{height:100svh}
   .sidebar{overflow:hidden}
 
   /* Hide verbose sidebar sections to save space */

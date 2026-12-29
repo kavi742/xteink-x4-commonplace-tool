@@ -153,10 +153,14 @@ $S/platform-tools/adb exec-out screencap -p > shot.png
 $S/platform-tools/adb shell input tap X Y
 ```
 
-- Use `xteink35` (Android 15). The Android 14 image (`xteink`) ships Play services
-  23.18, where the document scanner reports "Feature not available"; the Android 15
-  image ships 24.23 and updates itself to current within a few minutes of booting,
-  restarting Play services (and killing an open scanner) when it does.
+- The AVD is `xteink35` (Android 15, Play Store image). An Android 14 image is too
+  old: it ships Play services 23.18, where the document scanner reports "Feature
+  not available". The Android 15 image ships 24.23 and updated itself to 26.49
+  minutes after its first boot, restarting Play services and closing an open
+  scanner as it did.
+- Play services is fragile in the first minute after a boot (it segfaulted on its
+  own there, taking the scanner down with it). A scan that closes by itself in
+  that window is the emulator; wait and tap again before suspecting the app.
 - It takes about 3 GB of RAM on a host that has little to spare: stop it when done,
   and do not run Gradle or the frontend tests alongside it.
 - Debug builds allow WebView remote debugging:

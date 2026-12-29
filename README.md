@@ -35,7 +35,7 @@ When you sync KOReader progress:
 
 When you read a physical book:
 
-- **Log the page you are on** from the web UI (Reading Log → **+ Log reading**). The book gets the same reading log, calendar, stats and vault note as one read on the device. Entries can be dated in the past.
+- **Log the page you are on** from the web UI (**Log a paper book**, beside the Reading Log; on the phone: Log tab, or More). The book gets the same reading log, calendar, stats and vault note as one read on the device. Entries can be dated in the past.
 - **Find the book by scanning its barcode**, typing an ISBN, or searching by title. An ISBN gives your own edition's page count and cover.
 - **Photograph a passage** and it is archived, OCR'd and searchable like a device screenshot. In the Android app, **Take photo** opens Google's document scanner instead of the bare camera: it captures the page automatically, lets you crop by dragging the corners, rotate and filter, and can import a photo you took earlier. In a browser the same button opens the plain camera.
 - **Books on your TBR list** move to *reading* on the first page logged and *done* on the last.

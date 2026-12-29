@@ -7,7 +7,7 @@
  * it fails here rather than going unnoticed.
  */
 import { describe, it, expect } from 'vitest';
-import { NAV_GROUPS, NAV_TABS, groupFor, moreGroups, sectionFor, tabFor } from '$lib/nav';
+import { NAV_GROUPS, NAV_TABS, groupFor, itemFor, moreGroups, sectionFor, tabFor } from '$lib/nav';
 
 const pageRoutes = Object.keys(import.meta.glob('/src/routes/*/+page.svelte')).map(
 	(file) => '/' + file.split('/')[3],
@@ -46,6 +46,13 @@ describe('navigation model', () => {
 		expect(tabFor('/more')?.id).toBe('more');
 	});
 
+	it('lights only the deepest destination a path sits within', () => {
+		expect(itemFor('/log/new')?.href).toBe('/log/new');
+		expect(itemFor('/log')?.href).toBe('/log');
+		expect(tabFor('/log/new')?.id).toBe('log');
+		expect(itemFor('/books/Life-of-Pi')?.href).toBe('/books');
+	});
+
 	it('does not mistake the server log viewer for the reading log', () => {
 		expect(tabFor('/log')?.id).toBe('log');
 		expect(tabFor('/logs')?.id).toBe('more');
@@ -58,12 +65,15 @@ describe('navigation model', () => {
 		]);
 		// A book page is a step down from Books, not a sibling of Articles.
 		expect(sectionFor('/books/Life-of-Pi')).toBeNull();
-		// A section of one has nothing to switch between.
-		expect(sectionFor('/log')).toBeNull();
+		// Logging a paper book sits beside the log it adds to, on both pages.
+		expect(sectionFor('/log')?.items.map((i) => i.href)).toEqual(['/log', '/log/new']);
+		expect(sectionFor('/log/new')?.id).toBe('activity');
 	});
 
 	it('puts on More exactly what the bar does not open directly', () => {
 		const labels = moreGroups().flatMap((g) => g.items.map((i) => i.label));
-		expect(labels).toEqual(['Articles', 'TBR', 'Clippings', 'Review', 'Aliases', 'Trash', 'Logs']);
+		expect(labels).toEqual([
+			'Articles', 'TBR', 'Clippings', 'Review', 'Log a paper book', 'Aliases', 'Trash', 'Logs',
+		]);
 	});
 });

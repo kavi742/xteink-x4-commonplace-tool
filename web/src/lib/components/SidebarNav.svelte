@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { NAV_GROUPS, groupFor, isWithin } from '$lib/nav';
+	import { NAV_GROUPS, groupFor, itemFor } from '$lib/nav';
 	import type { NavGroup } from '$lib/nav';
 
 	let { pathname }: { pathname: string } = $props();
 
 	let currentGroup = $derived(groupFor(pathname));
+	let current = $derived(itemFor(pathname));
 </script>
 
 {#snippet links(group: NavGroup)}
@@ -13,8 +14,8 @@
 			<li>
 				<a
 					href={item.href}
-					class:active={isWithin(pathname, item.href)}
-					aria-current={isWithin(pathname, item.href) ? 'page' : undefined}
+					class:active={item === current}
+					aria-current={item === current ? 'page' : undefined}
 					data-sveltekit-reload={item.reload ? true : undefined}
 				>
 					{item.label}

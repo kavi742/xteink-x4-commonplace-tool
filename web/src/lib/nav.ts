@@ -54,7 +54,10 @@ export const NAV_GROUPS: NavGroup[] = [
 	{
 		id: 'activity',
 		label: 'Activity',
-		items: [{ href: '/log', label: 'Reading Log' }],
+		items: [
+			{ href: '/log', label: 'Reading Log' },
+			{ href: '/log/new', label: 'Log a paper book' },
+		],
 	},
 	{
 		id: 'maintenance',
@@ -81,6 +84,15 @@ export const NAV_TABS: NavTab[] = [
 /** True on `href` itself and on anything beneath it; `/logs` is not within `/log`. */
 export function isWithin(pathname: string, href: string): boolean {
 	return pathname === href || pathname.startsWith(href + '/');
+}
+
+/**
+ * The one destination a path belongs to: the deepest item it sits within, so
+ * `/log/new` lights "Log a paper book" and not "Reading Log" as well.
+ */
+export function itemFor(pathname: string): NavItem | null {
+	const within = NAV_GROUPS.flatMap((g) => g.items).filter((i) => isWithin(pathname, i.href));
+	return within.sort((a, b) => b.href.length - a.href.length)[0] ?? null;
 }
 
 /** The group a path belongs to, including pages beneath one of its items. */

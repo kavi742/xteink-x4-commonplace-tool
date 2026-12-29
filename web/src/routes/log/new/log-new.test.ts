@@ -1,5 +1,5 @@
 /**
- * Tests for the Log reading page.
+ * Tests for the "Log a paper book" page.
  *
  * The form decides what the server is told: which book, which page, and
  * whether the entry starts from a to-be-read row. A wrong payload here is a

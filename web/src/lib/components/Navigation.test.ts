@@ -47,6 +47,13 @@ describe('SidebarNav', () => {
 		expect(again.container.querySelector('details')).toHaveAttribute('open');
 	});
 
+	it('marks one link as current on a page nested under another', () => {
+		render(SidebarNav, { props: { pathname: '/log/new' } });
+		expect(screen.getAllByRole('link', { current: 'page' }).map((a) => a.textContent?.trim())).toEqual([
+			'Log a paper book',
+		]);
+	});
+
 	it('sends the server log viewer through a full page load', () => {
 		const { container } = render(SidebarNav, { props: { pathname: '/books' } });
 		const logs = container.querySelector('a[href="/logs"]');

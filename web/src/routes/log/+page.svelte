@@ -39,7 +39,7 @@
 
 <div class="log-head">
 	<h1 class="page-title">Reading Log</h1>
-	<a class="log-add" href="/log/new" title="Log a physical book">+ Log reading</a>
+	<a class="log-add" href="/log/new">+ Log a paper book</a>
 </div>
 
 {#if stats}

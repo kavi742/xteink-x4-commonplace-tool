@@ -27,7 +27,7 @@
 > |-------|-------|
 > | **Library** | Books, Articles, TBR |
 > | **Passages** | Highlights, Clippings, Review |
-> | **Activity** | Reading Log |
+> | **Activity** | Reading Log, Log a paper book |
 > | **Maintenance** (folded in the sidebar) | Aliases, Trash, Logs |
 >
 > - **Desktop**: the sidebar lists the groups, then the eight most recently active books (the

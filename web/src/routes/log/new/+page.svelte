@@ -196,9 +196,9 @@
 	});
 </script>
 
-<svelte:head><title>Log reading — xteink</title></svelte:head>
+<svelte:head><title>Log a paper book — xteink</title></svelte:head>
 
-<h1 class="page-title">Log reading</h1>
+<h1 class="page-title">Log a paper book</h1>
 
 <div class="log-new">
 	{#if done}

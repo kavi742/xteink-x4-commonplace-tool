@@ -37,7 +37,10 @@
 
 <svelte:head><title>Reading Log — xteink</title></svelte:head>
 
-<h1 class="page-title">Reading Log</h1>
+<div class="log-head">
+	<h1 class="page-title">Reading Log</h1>
+	<a class="log-add" href="/log/new" title="Log a physical book">+ Log reading</a>
+</div>
 
 {#if stats}
 	<div class="stats">
@@ -111,7 +114,7 @@
 						{/if}
 					</div>
 					<div class="log-entry-detail">
-						{#if entry.page}p{entry.page}{#if entry.total_pages} / ~{entry.total_pages}{/if}{:else}{entry.percentage_display}%{/if}
+						{#if entry.page}p{entry.page}{#if entry.total_pages} / {entry.page_source === 'paper' ? '' : '~'}{entry.total_pages}{/if}{:else}{entry.percentage_display}%{/if}
 						{#if cfi(entry.progress)} · {cfi(entry.progress)}{/if}
 						· {new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
 						{#if multiDevice && entry.device} · <span class="device">{entry.device}</span>{/if}
@@ -123,6 +126,16 @@
 {/if}
 
 <style>
+	.log-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+	.log-add {
+		padding: .25rem .6rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--bg-card);
+		font-size: 12px;
+		color: var(--text);
+	}
+	.log-add:hover { border-color: var(--text-muted); color: var(--text); }
 	.stats { display: flex; flex-wrap: wrap; gap: 1.25rem 2rem; margin-bottom: 1.5rem; padding: 1rem 1.25rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; }
 	.stats-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); margin-bottom: .4rem; }
 	.stats-row { display: flex; gap: 1.1rem; }

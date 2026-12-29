@@ -19,12 +19,18 @@ mkdir -p \
 # workspace/cache files are device-local and cause needless sync
 # conflicts if synced between machines — everything else (including
 # .obsidian/ config, so plugins/settings stay consistent) is left alone.
+#
+# Book covers stay on the server: they are art for the web UI, no note
+# embeds them, and they should not take up space on a phone. The pattern
+# is deliberately not (?d)-marked, so deleting a book folder on another
+# device can never delete the server's only copy of a cover.
 cat > "$VAULT_DIR/.stignore" <<'EOF'
 .obsidian/workspace*
 .obsidian/cache
 .trash
 .DS_Store
 Thumbs.db
+/Books/*/cover.jpg*
 EOF
 
 echo "Vault structure ready at: $VAULT_DIR"

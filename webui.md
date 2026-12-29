@@ -17,7 +17,25 @@
 
 ---
 
-## Navigation (sidebar)
+## Navigation
+
+> **As built (2026-12-29).** The table below is the original plan. Navigation is now one model,
+> [`web/src/lib/nav.ts`](web/src/lib/nav.ts), that drives every surface, so the desktop and phone
+> menus cannot drift apart:
+>
+> | Group | Pages |
+> |-------|-------|
+> | **Library** | Books, Articles, TBR |
+> | **Passages** | Highlights, Clippings, Review |
+> | **Activity** | Reading Log |
+> | **Maintenance** (folded in the sidebar) | Aliases, Trash, Logs |
+>
+> - **Desktop**: the sidebar lists the groups, then the eight most recently active books (the
+>   full list is the Books page).
+> - **Phone**: a five-tab bottom bar — Library, Passages, Log, Search, More. A section's sibling
+>   pages appear as tabs at the top of its landing pages; More lists everything the bar does not
+>   open directly.
+> - Adding a page route without a way to reach it fails `nav.test.ts`.
 
 | Element | Route | Content |
 |---------|-------|---------|

@@ -14,20 +14,28 @@ art.
 Both outcomes are cached in ``book_covers``. Recording a miss is what keeps a
 coverless book from being searched again on every watcher cycle. The accepted
 image is re-encoded small and written beside that book's screenshots at
-``<vault>/Books/<Title>/cover.jpg``.
+``<vault>/Books/<Title>/cover.jpg``. The vault's ``.stignore`` keeps that file
+on the server: it is art for the web UI, not vault content to sync.
+
+The reader can overrule the automatic pick: choose another Open Library cover
+from a search, point at an image URL, upload a file, or remove the cover
+outright. Each of those is stored with ``source = 'manual'``, which the
+automatic lookup never touches again, so a removed cover stays removed.
 """
+import contextlib
 import hashlib
 import io
 import ipaddress
 import logging
 import os
+import re
 import socket
 import sqlite3
 import urllib.parse
 from pathlib import Path
 
 import aiohttp
-from PIL import Image
+from PIL import Image, ImageOps
 
 from xteink_service.book_pages import _OL_SEARCH, _USER_AGENT, _clean_query
 from xteink_service.content_kind import ARTICLE, alias_rows, kind_for_title
@@ -43,9 +51,19 @@ SOURCE_MANUAL = "manual"
 
 _COVER_HOST = "covers.openlibrary.org"
 _COVER_URL = "https://covers.openlibrary.org/b/id/{cover_id}-L.jpg"
+_PREVIEW_URL = "https://covers.openlibrary.org/b/id/{cover_id}-M.jpg"
+_OL_EDITIONS = "https://openlibrary.org/works/{work}/editions.json"
+_WORK_ID = re.compile(r"OL\d+W")
 _TIMEOUT = 15
 
+_SEARCH_LIMIT = 20
+_EDITIONS_FETCH = 100
+_EDITIONS_LIMIT = 60
+
 _MAX_BYTES = 2 * 1024 * 1024
+# An upload is the reader's own file, usually a phone photo, and is downscaled
+# to _MAX_EDGE before it is stored, so it gets more room than a fetched URL.
+MAX_UPLOAD_BYTES = 12 * 1024 * 1024
 _ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP")
 # Open Library's missing-cover placeholder is a 1x1 pixel; no real jacket scan
 # is this small, so anything under this is a miss rather than art.
@@ -91,13 +109,15 @@ def init_db(state_db: str) -> None:
 
 
 def get_covers(state_db: str) -> dict[str, dict]:
-    """Return ``{title: {"cover_path", "version", "status", "source"}}``."""
+    """Return ``{title: {"cover_path", "version", "status", "source", "updated_at"}}``."""
     conn = _conn(state_db)
     try:
         return {
-            r[0]: {"cover_path": r[1], "version": r[2], "status": r[3], "source": r[4]}
+            r[0]: {"cover_path": r[1], "version": r[2], "status": r[3],
+                   "source": r[4], "updated_at": r[5]}
             for r in conn.execute(
-                "SELECT title, cover_path, version, status, source FROM book_covers"
+                "SELECT title, cover_path, version, status, source, updated_at "
+                "FROM book_covers"
             )
         }
     finally:
@@ -205,7 +225,8 @@ def _encode_cover(raw: bytes) -> bytes | None:
             return None
         if max(img.size) < _MIN_EDGE:
             return None
-        img = img.convert("RGB")
+        # A phone photo stores its rotation in EXIF, which the re-encode drops.
+        img = ImageOps.exif_transpose(img).convert("RGB")
         img.thumbnail((_MAX_EDGE, _MAX_EDGE))
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=_JPEG_QUALITY)
@@ -278,7 +299,19 @@ async def fetch_cover(
 # ------------------------------------------------------------------ #
 
 class CoverError(ValueError):
-    """A supplied cover URL could not be used, with a reason for the reader."""
+    """A cover the reader asked for could not be used, with a reason for them."""
+
+
+@contextlib.asynccontextmanager
+async def _session_or_own(session: aiohttp.ClientSession | None):
+    """Yield the caller's session, or a short-lived one when none was given."""
+    if session is not None:
+        yield session
+        return
+    async with aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=_TIMEOUT)
+    ) as own:
+        yield own
 
 
 def _reject_private_host(hostname: str) -> None:
@@ -337,14 +370,42 @@ async def set_cover_from_url(
     Raises ``CoverError`` with a reader-facing reason rather than caching a
     miss: an explicit correction that fails should say why, not go quiet.
     """
-    if session is None:
-        async with aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=_TIMEOUT)
-        ) as own:
-            raw = await _download_supplied(own, url)
-    else:
-        raw = await _download_supplied(session, url)
+    async with _session_or_own(session) as http:
+        raw = await _download_supplied(http, url)
+    return _install_manual(state_db, vault, title, raw)
 
+
+async def set_cover_from_openlibrary(
+    state_db: str, vault: str, title: str, cover_id: int,
+    session: aiohttp.ClientSession | None = None, source: str = SOURCE_MANUAL,
+) -> dict:
+    """Replace a book's cover with one specific Open Library cover.
+
+    ``source`` stays manual when the reader picked it. A caller that merely
+    knows the right edition passes ``SOURCE_AUTO`` so the reader can still
+    overrule it.
+    """
+    url = _COVER_URL.format(cover_id=int(cover_id))
+    async with _session_or_own(session) as http:
+        raw = await _download_image(http, url)
+    if not raw:
+        raise CoverError("Open Library has no image for that cover")
+    return _install_manual(state_db, vault, title, raw, source)
+
+
+def set_cover_from_bytes(state_db: str, vault: str, title: str, raw: bytes) -> dict:
+    """Replace a book's cover with an image file the reader uploaded."""
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise CoverError(
+            f"that image is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+        )
+    return _install_manual(state_db, vault, title, raw)
+
+
+def _install_manual(
+    state_db: str, vault: str, title: str, raw: bytes, source: str = SOURCE_MANUAL,
+) -> dict:
+    """Validate, write and record one specific cover, the reader's by default."""
     data = _encode_cover(raw)
     if not data:
         raise CoverError("that file is not a usable JPEG, PNG or WEBP image")
@@ -354,17 +415,32 @@ async def set_cover_from_url(
         raise CoverError(f"no vault folder can be derived from the title {title!r}")
 
     version = hashlib.sha256(data).hexdigest()[:12]
-    logger.info("Cover set by hand for %s: %s (%s)", title, cover_path, version)
-    return _store(state_db, title, cover_path, version, STATUS_OK, SOURCE_MANUAL)
+    logger.info("Cover set (%s) for %s: %s (%s)", source, title, cover_path, version)
+    return _store(state_db, title, cover_path, version, STATUS_OK, source)
 
 
-def clear_cover(state_db: str, vault: str, title: str) -> dict:
-    """Drop a book's cover and let the automatic lookup have it again."""
+def _unlink_cover(vault: str, title: str) -> None:
     folder = _cover_folder(title)
     if folder:
         existing = Path(vault) / "Books" / folder / "cover.jpg"
         if existing.is_file():
             existing.unlink()
+
+
+def remove_cover(state_db: str, vault: str, title: str) -> dict:
+    """Delete a book's cover and keep it deleted.
+
+    The row stays behind as a hand-set "no cover", which is what stops the
+    automatic lookup from fetching the same art again on the next sync.
+    """
+    _unlink_cover(vault, title)
+    logger.info("Cover removed by hand for %s", title)
+    return _store(state_db, title, "", "", STATUS_NONE, SOURCE_MANUAL)
+
+
+def clear_cover(state_db: str, vault: str, title: str) -> dict:
+    """Drop a book's cover and let the automatic lookup have it again."""
+    _unlink_cover(vault, title)
     conn = _conn(state_db)
     try:
         conn.execute("DELETE FROM book_covers WHERE title = ?", (title,))
@@ -373,6 +449,109 @@ def clear_cover(state_db: str, vault: str, title: str) -> dict:
         conn.close()
     logger.info("Cover cleared for %s", title)
     return {"title": title, "status": STATUS_NONE, "source": SOURCE_AUTO}
+
+
+# ------------------------------------------------------------------ #
+# Candidates to choose from                                            #
+# ------------------------------------------------------------------ #
+
+async def _get_json(session: aiohttp.ClientSession, url: str, params: dict) -> dict:
+    async with session.get(
+        url, params=params, headers={"User-Agent": _USER_AGENT}
+    ) as resp:
+        if resp.status != 200:
+            raise CoverError(f"Open Library answered HTTP {resp.status}")
+        data = await resp.json(content_type=None)
+    return data if isinstance(data, dict) else {}
+
+
+def _valid_cover_id(value) -> int | None:
+    """Open Library pads cover lists with -1 and null for "no cover"."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+async def search_covers(
+    query: str, session: aiohttp.ClientSession | None = None
+) -> list[dict]:
+    """Open Library works matching ``query`` that have cover art, best first."""
+    cleaned = _clean_query(query)
+    if not cleaned:
+        return []
+    params = {
+        "q": cleaned,
+        "fields": "key,title,author_name,first_publish_year,edition_count,cover_i",
+        "limit": _SEARCH_LIMIT,
+    }
+    async with _session_or_own(session) as http:
+        data = await _get_json(http, _OL_SEARCH, params)
+
+    out: list[dict] = []
+    seen: set[int] = set()
+    for doc in data.get("docs") or []:
+        cover_id = _valid_cover_id(doc.get("cover_i"))
+        if cover_id is None or cover_id in seen:
+            continue
+        seen.add(cover_id)
+        work = str(doc.get("key") or "").rsplit("/", 1)[-1]
+        out.append({
+            "cover_id": cover_id,
+            "title": doc.get("title") or "",
+            "author": ", ".join((doc.get("author_name") or [])[:2]),
+            "year": doc.get("first_publish_year"),
+            "work": work if _WORK_ID.fullmatch(work) else None,
+            "editions": doc.get("edition_count"),
+        })
+    return out
+
+
+async def edition_covers(
+    work: str, session: aiohttp.ClientSession | None = None
+) -> list[dict]:
+    """Every distinct cover across the editions of one Open Library work.
+
+    A search returns one cover per work, and the wrong cover is very often the
+    right book in the wrong edition: a film tie-in, a translation.
+    """
+    if not _WORK_ID.fullmatch(work or ""):
+        raise CoverError("that is not an Open Library work id")
+    async with _session_or_own(session) as http:
+        data = await _get_json(
+            http, _OL_EDITIONS.format(work=work), {"limit": _EDITIONS_FETCH}
+        )
+
+    out: list[dict] = []
+    seen: set[int] = set()
+    for entry in data.get("entries") or []:
+        for raw_id in entry.get("covers") or []:
+            cover_id = _valid_cover_id(raw_id)
+            if cover_id is None or cover_id in seen:
+                continue
+            seen.add(cover_id)
+            out.append({
+                "cover_id": cover_id,
+                "title": entry.get("title") or "",
+                "publisher": ", ".join((entry.get("publishers") or [])[:1]),
+                "year": entry.get("publish_date"),
+            })
+            if len(out) >= _EDITIONS_LIMIT:
+                return out
+    return out
+
+
+async def fetch_preview(
+    cover_id: int, session: aiohttp.ClientSession | None = None
+) -> bytes | None:
+    """A candidate's thumbnail as JPEG bytes, or None if it has no real art.
+
+    Served through this backend so choosing a cover never makes the browser
+    talk to openlibrary.org, the same rule the stored covers follow.
+    """
+    url = _PREVIEW_URL.format(cover_id=int(cover_id))
+    async with _session_or_own(session) as http:
+        raw = await _download_image(http, url)
+    return _encode_cover(raw) if raw else None
 
 
 # ------------------------------------------------------------------ #
@@ -423,10 +602,11 @@ def _candidate_titles(state_db: str, koreader_db: str) -> list[str]:
 
 
 def _resolved_titles(state_db: str) -> set[str]:
-    """Titles with a cover, a recent miss, or a hand-set cover.
+    """Titles with a cover, a recent miss, or a hand-set decision.
 
-    A manual cover is always resolved: a --force refresh must never replace a
-    cover the reader chose deliberately with whatever Open Library guesses.
+    A manual row is always resolved, whether it holds a cover or records that
+    the reader removed one: a --force refresh must never replace a deliberate
+    choice with whatever Open Library guesses.
     """
     conn = _conn(state_db)
     try:
@@ -442,7 +622,7 @@ def _resolved_titles(state_db: str) -> set[str]:
 
 
 def _manual_titles(state_db: str) -> set[str]:
-    """Titles whose cover was set by hand."""
+    """Titles whose cover was set, or removed, by hand."""
     conn = _conn(state_db)
     try:
         return {r[0] for r in conn.execute(

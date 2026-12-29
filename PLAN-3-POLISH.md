@@ -342,8 +342,9 @@ existing `/api/screenshots/{id}/image` route already serves `FileResponse` from
 `VAULT_PATH/Books/<vault_png_path>`, so there is an established pattern and no new storage root; and
 the DB stays the source of truth because `cover_path` plus `cover_version` fully describe the file.
 
-**`.stignore`.** Covers are **not** added to `.stignore`. They are small, they belong to the vault's
-content, and excluding them would mean the Obsidian view on another machine shows a broken embed.
+**`.stignore`.** Superseded 2026-12-29: covers **are** ignored (`/Books/*/cover.jpg*`, written by
+`test_scripts/init-vault.sh`). The original plan kept them synced for fear of a broken embed on
+another machine, but no note ever embedded a cover, and they were unwanted weight on the phone.
 
 **Vault rebuild.** `rebuild_vault()` in [xteink_service/api.py](xteink_service/api.py) only calls
 `append_to_daily_note()` and never deletes files, so covers survive a rebuild untouched. State this

@@ -7,6 +7,13 @@ Mounted on the koreader_sync FastAPI app (port 8090):
   GET  /api/books                            — book list with screenshot counts
   GET  /api/books/{slug}/screenshots         — screenshots for a book
   GET  /api/books/{slug}/cover               — cached cover art from the vault
+  PUT  /api/books/{slug}/cover               — replace it: Open Library cover id, or image URL
+  PUT  /api/books/{slug}/cover/image         — replace it with an uploaded image
+  DELETE /api/books/{slug}/cover             — remove it, and keep it removed
+  POST /api/books/{slug}/cover/reset         — hand it back to the automatic lookup
+  GET  /api/covers/search                    — Open Library covers to choose from
+  GET  /api/covers/editions/{work}           — every edition cover of one work
+  GET  /api/covers/preview/{cover_id}        — a candidate's thumbnail, proxied
   POST /api/covers/fetch                     — fetch covers missing from the cache
   GET  /api/screenshots/{id}                 — single screenshot metadata
   GET  /api/screenshots/{id}/image     — serve PNG from vault filesystem
@@ -25,7 +32,7 @@ import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
@@ -106,21 +113,53 @@ def _pages_by_hash() -> dict[str, dict]:
         return {}
 
 
-def _covers_by_slug() -> dict[str, dict]:
-    """Canonical book slug -> its cached cover row, for books that have one.
+def _cover_rows_by_slug() -> dict[str, dict]:
+    """Canonical book slug -> the one cover row that speaks for that book.
 
-    Titles that resolved to no cover are left out, so a caller can treat a
-    missing entry as "no art" without inspecting status.
+    ``book_covers`` is keyed by title, and a book usually has two: its
+    screenshot folder ("The-Hidden-Keys") and its alias ("Hidden Keys, The -
+    Andre Alexis"), each with its own automatically fetched row. A hand-set row
+    outranks every automatic one, including when it records a removal, or the
+    cover the reader deleted would reappear from the other title. Among
+    automatic rows a found cover outranks a miss; the newest row breaks ties.
     """
     try:
-        from xteink_service.covers import STATUS_OK, get_covers
+        from xteink_service.covers import SOURCE_MANUAL, STATUS_OK, get_covers
+
+        def rank(info: dict) -> tuple:
+            manual = info["source"] == SOURCE_MANUAL
+            return (manual, manual or info["status"] == STATUS_OK,
+                    info["updated_at"] or "")
+
         out: dict[str, dict] = {}
         for title, info in get_covers(_state_db()).items():
-            if info["status"] == STATUS_OK and info["cover_path"]:
-                out[canonical_book_slug(title)] = info
+            slug = canonical_book_slug(title)
+            if slug not in out or rank(info) > rank(out[slug]):
+                out[slug] = info
         return out
     except Exception:
         return {}
+
+
+def _covers_by_slug() -> dict[str, dict]:
+    """Canonical book slug -> its cached cover row, for books that have one.
+
+    Books with no cover are left out, so a caller can treat a missing entry as
+    "no art" without inspecting status.
+    """
+    from xteink_service.covers import STATUS_OK
+    return {
+        slug: info for slug, info in _cover_rows_by_slug().items()
+        if info["status"] == STATUS_OK and info["cover_path"]
+    }
+
+
+def _cover_url(slug: str, info: dict | None) -> str | None:
+    """Own-origin URL for a cover row, or None when the row holds no art."""
+    from xteink_service.covers import STATUS_OK
+    if not info or info["status"] != STATUS_OK or not info["cover_path"]:
+        return None
+    return f"/api/books/{slug}/cover?v={info['version']}"
 
 
 def _vault_root_of(row) -> str:
@@ -370,7 +409,8 @@ async def status():
                 "SELECT COUNT(*) FROM progress_updates"
             ).fetchone()[0]
             recent = conn.execute(
-                "SELECT document, percentage, timestamp FROM progress_updates ORDER BY id DESC LIMIT 5"
+                "SELECT document, percentage, timestamp FROM progress_updates "
+                "ORDER BY timestamp DESC, id DESC LIMIT 5"
             ).fetchall()
         # Resolve hashes to titles
         aliases: dict[str, str] = {}
@@ -500,12 +540,12 @@ async def list_books():
         }
 
     # Always our own origin: the browser must not hotlink openlibrary.org.
-    covers = _covers_by_slug()
+    covers = _cover_rows_by_slug()
     for slug, entry in books.items():
         info = covers.get(slug)
-        entry["cover_url"] = (
-            f"/api/books/{slug}/cover?v={info['version']}" if info else None
-        )
+        entry["cover_url"] = _cover_url(slug, info)
+        # 'manual' with no cover_url means the reader removed the cover.
+        entry["cover_source"] = info["source"] if info else None
 
     return sorted(books.values(), key=lambda b: b["book_title"].lower())
 
@@ -540,53 +580,172 @@ class CoverFetchIn(BaseModel):
     force: bool = False
 
 
-class CoverUrlIn(BaseModel):
-    url: str
+class CoverChoiceIn(BaseModel):
+    """Exactly one of: an Open Library cover id, or a direct image URL."""
+    cover_id: int | None = None
+    url: str | None = None
 
 
-def _cover_title_for_slug(slug: str) -> str:
-    """The book_covers key for a slug, which is keyed by title not slug.
+def _cover_titles_for_slug(slug: str) -> list[str]:
+    """Every book_covers key a slug can own, the one to write to first.
 
-    Prefers the screenshot folder name, because that is the folder the cover
-    file is written into; falls back to the alias title for a book that has
-    only ever reported reading progress.
+    The table is keyed by title, not slug. The screenshot folder name leads,
+    because that is the folder the cover file is written into; the alias title
+    stands in for a book that has only ever reported reading progress. Titles
+    that merely hold a row for the same slug follow, so a reset reaches them.
     """
+    from xteink_service.covers import get_covers
     target = canonical_book_slug(slug)
+    titles: list[str] = []
     with _state_conn() as conn:
-        for title in _book_titles_for_slug(conn, slug):
-            return title
+        titles.extend(_book_titles_for_slug(conn, slug))
         for row in conn.execute("SELECT title FROM document_aliases"):
             if canonical_book_slug(row["title"]) == target:
-                return row["title"]
-    raise HTTPException(status_code=404, detail=f"Book '{slug}' not found")
+                titles.append(row["title"])
+    if not titles:
+        raise HTTPException(status_code=404, detail=f"Book '{slug}' not found")
+    titles.extend(
+        t for t in get_covers(_state_db()) if canonical_book_slug(t) == target
+    )
+    return list(dict.fromkeys(titles))
+
+
+def _cover_state(slug: str) -> dict:
+    """What the UI needs after a cover change: the URL to show and who chose it."""
+    canonical = canonical_book_slug(slug)
+    info = _cover_rows_by_slug().get(canonical)
+    return {
+        "slug": canonical,
+        "cover_url": _cover_url(canonical, info),
+        "source": info["source"] if info else None,
+    }
 
 
 @router.put("/api/books/{slug}/cover")
-async def set_book_cover(slug: str, body: CoverUrlIn):
-    """Replace a book's cover with an image the reader points at."""
-    from xteink_service.covers import CoverError, set_cover_from_url
-    title = _cover_title_for_slug(slug)
-    try:
-        info = await set_cover_from_url(
-            _state_db(), str(_vault_path()), title, body.url.strip()
+async def set_book_cover(slug: str, body: CoverChoiceIn):
+    """Replace a book's cover with one the reader picked or points at."""
+    from xteink_service.covers import (
+        CoverError, set_cover_from_openlibrary, set_cover_from_url,
+    )
+    url = (body.url or "").strip()
+    if (body.cover_id is None) == (not url):
+        raise HTTPException(
+            status_code=400, detail="give either a cover_id or a url, not both"
         )
+    title = _cover_titles_for_slug(slug)[0]
+    try:
+        if body.cover_id is not None:
+            await set_cover_from_openlibrary(
+                _state_db(), str(_vault_path()), title, body.cover_id
+            )
+        else:
+            await set_cover_from_url(_state_db(), str(_vault_path()), title, url)
     except CoverError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"could not fetch that image: {exc}") from exc
-    return {
-        "slug": canonical_book_slug(slug),
-        "cover_url": f"/api/books/{canonical_book_slug(slug)}/cover?v={info['version']}",
-        "source": info["source"],
-    }
+    return _cover_state(slug)
+
+
+@router.put("/api/books/{slug}/cover/image")
+async def upload_book_cover(slug: str, request: Request):
+    """Replace a book's cover with the image file sent as the request body."""
+    from xteink_service.covers import (
+        MAX_UPLOAD_BYTES, CoverError, set_cover_from_bytes,
+    )
+    title = _cover_titles_for_slug(slug)[0]
+    too_large = HTTPException(
+        status_code=413,
+        detail=f"that image is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB",
+    )
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_UPLOAD_BYTES:
+        raise too_large
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise too_large
+    try:
+        set_cover_from_bytes(_state_db(), str(_vault_path()), title, bytes(raw))
+    except CoverError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _cover_state(slug)
 
 
 @router.delete("/api/books/{slug}/cover")
 async def delete_book_cover(slug: str):
-    """Remove a book's cover so the automatic lookup can claim it again."""
-    from xteink_service.covers import clear_cover
-    title = _cover_title_for_slug(slug)
-    return clear_cover(_state_db(), str(_vault_path()), title)
+    """Remove a book's cover for good; the automatic lookup will not refill it."""
+    from xteink_service.covers import remove_cover
+    title = _cover_titles_for_slug(slug)[0]
+    remove_cover(_state_db(), str(_vault_path()), title)
+    return _cover_state(slug)
+
+
+@router.post("/api/books/{slug}/cover/reset")
+async def reset_book_cover(slug: str):
+    """Undo every hand-made cover choice and let Open Library pick again, now."""
+    from xteink_service.covers import (
+        SOURCE_MANUAL, clear_cover, fetch_cover, get_covers,
+    )
+    titles = _cover_titles_for_slug(slug)
+    rows = get_covers(_state_db())
+    for title in titles:
+        if rows.get(title, {}).get("source") == SOURCE_MANUAL:
+            clear_cover(_state_db(), str(_vault_path()), title)
+            rows.pop(title)
+    if titles[0] not in rows:
+        await fetch_cover(_state_db(), str(_vault_path()), titles[0])
+    return _cover_state(slug)
+
+
+def _with_preview(candidates: list[dict]) -> list[dict]:
+    # Own origin again: a candidate thumbnail is proxied, never hotlinked.
+    return [
+        {**c, "preview_url": f"/api/covers/preview/{c['cover_id']}"}
+        for c in candidates
+    ]
+
+
+@router.get("/api/covers/search")
+async def search_cover_candidates(q: str = ""):
+    """Open Library covers matching a free-text query, for the reader to pick from."""
+    from xteink_service.covers import search_covers
+    try:
+        return _with_preview(await search_covers(q))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Open Library search failed: {exc}") from exc
+
+
+@router.get("/api/covers/editions/{work}")
+async def edition_cover_candidates(work: str):
+    """Every edition cover of one Open Library work (``OL123W``)."""
+    from xteink_service.covers import _WORK_ID, edition_covers
+    if not _WORK_ID.fullmatch(work):
+        raise HTTPException(status_code=400, detail="that is not an Open Library work id")
+    try:
+        return _with_preview(await edition_covers(work))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Open Library lookup failed: {exc}") from exc
+
+
+@router.get("/api/covers/preview/{cover_id}")
+async def cover_preview(cover_id: int):
+    """A candidate cover's thumbnail, fetched from Open Library on the browser's behalf."""
+    from xteink_service.covers import fetch_preview
+    if cover_id <= 0:
+        raise HTTPException(status_code=404, detail="no cover")
+    try:
+        data = await fetch_preview(cover_id)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"could not fetch that image: {exc}") from exc
+    if not data:
+        raise HTTPException(status_code=404, detail="no cover")
+    # A cover id never changes what it points at, so the thumbnail can be kept.
+    return Response(
+        content=data, media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=604800"},
+    )
 
 
 @router.post("/api/covers/fetch")
@@ -789,7 +948,9 @@ async def get_screenshot_image(screenshot_id: int):
     if not png.exists():
         raise HTTPException(status_code=404, detail=f"File not found on disk: {png}")
 
-    return FileResponse(str(png), media_type="image/png")
+    # Device screenshots are PNG; a photographed page (paper.py) is a JPEG.
+    media_type = "image/jpeg" if png.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+    return FileResponse(str(png), media_type=media_type)
 
 
 class ScreenshotUpdate(BaseModel):
@@ -838,19 +999,21 @@ async def update_screenshot(screenshot_id: int, body: ScreenshotUpdate):
 async def reading_log(limit: int = 100):
     """Recent KOReader progress updates with resolved titles."""
     with _koreader_conn() as conn:
+        # By time, not id: an entry for a physical book can be dated in the
+        # past (paper.py), so insertion order is no longer reading order.
         rows = conn.execute(
-            "SELECT * FROM progress_updates ORDER BY id DESC LIMIT ?", (limit,)
+            "SELECT * FROM progress_updates ORDER BY timestamp DESC, id DESC LIMIT ?",
+            (limit,),
         ).fetchall()
         # The entry that finished each book = the earliest update that reached
-        # the finished threshold (min id, since ids are insertion-ordered).
-        finishing = {
-            r["document"]: r["fid"]
-            for r in conn.execute(
-                "SELECT document, MIN(id) AS fid FROM progress_updates "
-                "WHERE percentage >= ? GROUP BY document",
-                (FINISHED,),
-            )
-        }
+        # the finished threshold.
+        finishing: dict[str, int] = {}
+        for r in conn.execute(
+            "SELECT document, id FROM progress_updates WHERE percentage >= ? "
+            "ORDER BY timestamp, id",
+            (FINISHED,),
+        ):
+            finishing.setdefault(r["document"], r["id"])
 
     aliases: dict[str, str] = {}
     screenshot_by_canon: dict[str, str] = {}
@@ -1018,6 +1181,10 @@ async def list_devices():
     from xteink_service.koreader_sync import _SCANNABLE_DEVICE_IDS, _store
     out = []
     for d in _store.devices():
+        # Pages logged by hand for a physical book (paper.py) are stored as a
+        # device's reading, but nothing syncs with it.
+        if d["device_id"] == "paper":
+            continue
         last_row = None
         try:
             with _koreader_conn() as conn:
@@ -1058,13 +1225,18 @@ async def list_aliases():
         )]
         kinds = kinds_by_hash(conn)
     counts: dict[str, int] = {}
+
+    def syncs(r: dict) -> bool:
+        # A physical book's id (paper.py) is never offered to a device.
+        return r["kind"] != ARTICLE and not r["hash"].startswith("paper:")
+
     for r in rows:
         r["kind"] = kinds.get(r["hash"], "book")
         r["canonical"] = canonical_book_slug(r["title"], r["kind"])
-        if r["kind"] != ARTICLE:
+        if syncs(r):
             counts[r["canonical"]] = counts.get(r["canonical"], 0) + 1
     for r in rows:
-        r["linked"] = r["kind"] != ARTICLE and counts.get(r["canonical"], 0) > 1
+        r["linked"] = syncs(r) and counts.get(r["canonical"], 0) > 1
     return rows
 
 

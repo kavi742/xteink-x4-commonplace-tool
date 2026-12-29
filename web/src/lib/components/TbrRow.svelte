@@ -66,6 +66,9 @@
 				<a href={book.source_url} target="_blank" rel="noopener" class="tbr-url">↗ source</a>
 			{/if}
 		</div>
+		{#if book.status !== 'done'}
+			<a class="log-link" href="/log/new?tbr={book.id}" title="Log reading this on paper">Log</a>
+		{/if}
 		<button class="edit-btn" onclick={startEdit} title="Edit">✎</button>
 		<button class="remove-btn" onclick={onremove} title="Remove">×</button>
 	{/if}
@@ -98,6 +101,8 @@
 	.tbr-author { font-size: 12px; color: var(--text-muted); }
 	.tbr-notes { font-size: 12px; color: var(--text-muted); margin-top: .2rem; font-style: italic; }
 	.tbr-url { font-size: 11px; color: var(--link); }
+	.log-link { flex: 0 0 auto; font-size: 12px; color: var(--text-muted); }
+	.log-link:hover { color: var(--link); }
 	.edit-btn {
 		border: none;
 		background: none;

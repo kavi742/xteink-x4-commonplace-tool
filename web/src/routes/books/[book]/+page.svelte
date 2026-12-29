@@ -10,6 +10,9 @@
 
 	let { data } = $props();
 	let { book, screenshots, calendar, readingStats } = $derived(data);
+	// The route carries the book's title; the layout's list knows its cover.
+	let entry = $derived(data.books.find((b) => b.book_title === book || b.slug === book) ?? null);
+	let coverOpen = $state(false);
 	let filterQ = $state('');
 	let tab = $state<'screenshots' | 'highlights' | 'clippings'>('screenshots');
 
@@ -56,16 +59,30 @@
 <div style="display:flex;align-items:baseline;gap:.75rem;margin-bottom:1.25rem">
 	<h1 class="page-title" style="margin-bottom:0;flex:1">{book}</h1>
 	<span style="font-size:12px;color:var(--text-muted)">{visibleCount} / {screenshots.length}</span>
-	<CoverEditor slug={book} />
+	<a class="cover-btn log-link" href="/log/new?book={encodeURIComponent(entry?.book_title ?? book)}" title="Log a page or photograph a passage from a physical copy">Log</a>
+	<button class="cover-btn" onclick={() => (coverOpen = true)}>
+		{#if entry?.cover_url}<img src={entry.cover_url} alt="" />{/if}
+		Cover
+	</button>
 	<ExportMenu slug={book} />
 </div>
+
+{#if coverOpen}
+	<CoverEditor
+		slug={book}
+		title={entry?.book_title ?? book}
+		coverUrl={entry?.cover_url ?? null}
+		source={entry?.cover_source ?? null}
+		onclose={() => (coverOpen = false)}
+	/>
+{/if}
 
 {#if readingStats && readingStats.current_pct > 0}
 	<section class="reading-stats">
 		{#if readingStats.total_pages}
 			<div class="rs-stat">
 				<span class="rs-num">
-					{readingStats.current_page}<span class="rs-sub"> / ~{readingStats.total_pages}</span>
+					{readingStats.current_page}<span class="rs-sub"> / {readingStats.page_source === 'paper' ? '' : '~'}{readingStats.total_pages}</span>
 				</span>
 				<span class="rs-cap">page{readingStats.page_source === 'estimate' ? ' (est.)' : ''}</span>
 			</div>
@@ -167,6 +184,11 @@
 {/if}
 
 <style>
+	.cover-btn { display: inline-flex; align-items: center; gap: .35rem; font-size: 12px; padding: .25rem .6rem; }
+	.cover-btn img { width: 12px; height: auto; border-radius: 1px; }
+	.log-link { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); color: var(--text); }
+	.log-link:hover { border-color: var(--text-muted); color: var(--text); }
+
 	.reading-stats { display: flex; flex-wrap: wrap; gap: 1.75rem; margin-bottom: 1.5rem; padding: 1rem 1.1rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; }
 	.rs-stat { display: flex; flex-direction: column; }
 	.rs-num { font-size: 22px; font-weight: 700; color: var(--text); line-height: 1.15; }

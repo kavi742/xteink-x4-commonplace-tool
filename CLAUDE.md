@@ -7,6 +7,7 @@ Homelab service (Python + Docker, Debian server) that:
 - **KOReader sync server**: receives reading progress from X4 via kosync protocol
 - **Clipping sync**: serves CrossPoint's `/api/v1/clippings` extension so excerpts saved on the reader land in the DB and web UI
 - **Page-count lookup**: on File Transfer, looks up each read book's page count (Open Library, with an epub word-count fallback) so reading percentages become page numbers
+- **Physical books**: pages logged by hand from the web UI (ISBN barcode scan or title search to find the book), plus photographed passages that go through the screenshot pipeline
 - **Sync status**: logged server-side (`docker compose logs`); see the note below on why it is no longer shown on the device
 
 **Stack**: Python 3.12, FastAPI, aiohttp, Pillow, pytesseract, aiosqlite. Docker on Debian homelab. Obsidian vault synced via Syncthing.
@@ -28,6 +29,10 @@ Homelab service (Python + Docker, Debian server) that:
 - **Cross-device position sync is title-linked** — kosync only pairs devices whose `document` digest matches, and two devices holding different copies of a book never produce the same digest. `GET /syncs/progress/{doc}` therefore answers with the newest position across every hash whose alias resolves to the same `canonical_book_slug`. Mapping a hash to a title is what links two devices; `/api/aliases` marks those rows `linked`.
 - **Unmodelled payload fields are kept** — `ProgressIn` is `extra="allow"`; unknown keys go to `progress_updates.extra` as JSON and the first occurrence of each new shape is logged. This is how to see what a firmware update added (uvicorn access logs have no bodies).
 - **Clippings are a separate protocol from kosync** — `clippings.py` serves `GET/PUT /api/v1/clippings/{document}`, not extra fields on the progress payload. `revision` is a globally monotonic server-assigned counter that doubles as the pagination cursor; every write (including an update or a tombstone) takes a fresh revision so other devices notice it. Deletes are tombstones, never row removals, or the id would resurrect from the device on the next sync. Uploads are validated against the firmware's own decode limits (id 1–64 printable ASCII, text ≤ 4 KB, uint16/uint32 ranges) because an item the device cannot decode aborts its entire sync.
+- **A physical book is stored as a device's reading** — `paper.py` writes `progress_updates` rows under the document id `paper:<slug>` (device `Paper` / `paper`), an alias with `resolved_by='paper'`, and the reader's own edition count in `book_pages` (`source='paper'`). The page is kept verbatim in `progress`, so correcting the page count rescales earlier entries. Three consequences: entries can be backdated, so anything meaning "newest" orders by `timestamp`, not `id`; `_linked_documents` leaves `paper:` ids out, so a paperback's position is never served to a device; and `/api/devices` hides the pseudo-device. Photographed pages are JPEGs in `synced_screenshots` (`device_path='photo:…'`, `<date>-photo-NN.jpg`), which is why the image endpoint picks its media type from the suffix.
+- **The barcode scanner is web code, not a native plugin** — `BarcodeScanner.svelte` uses `getUserMedia` + the browser's `BarcodeDetector`. The APK loads the remote UI, so the only native part is the `CAMERA` permission in `AndroidManifest.xml` (Capacitor's WebView asks for it on demand). No fallback decoder is bundled: a browser without `BarcodeDetector` gets a message and the typed-ISBN path.
+- **The page scanner is hooked at the WebView file chooser, not a Capacitor plugin** — `MainActivity` swaps in a `BridgeWebChromeClient` whose `onShowFileChooser` answers `<input type="file" accept="image/*" capture>` with ML Kit's document scanner (`play-services-mlkit-document-scanner`, full mode: crop, rotate, filters, clean-up; gallery import on; one page) and returns the JPEG to the page as the chosen file, falling back to Capacitor's camera capture if the scanner cannot start. This needs no JS bridge (unverified on a server-loaded, Basic-Auth-fronted page) and no Capacitor upgrade (the plugins that wrap the same scanner start at Capacitor 7; the app is on 6). The library requires API 23 despite its docs saying 21, so `minSdkVersion` is 23. A WebView opens no further file chooser until the last one is answered, so every exit path calls `onReceiveValue`.
+- **Vault date sections are kept in date order** — `vault_writer._add_to_day` inserts a missing `## YYYY-MM-DD` section in order (newest first in `Reading Log.md`) instead of appending, because a backdated day appended last would collect everything written after it.
 - **Instapaper articles are a distinct `kind` on `document_aliases`**, not a separate table: `content_kind.py` classifies them by the device path recorded when the alias is created (`/Instapaper` by default, overridable via `ARTICLE_PATH_PREFIXES`). Articles collapse into a single `articles` pseudo-book in the UI, are excluded from completed-book counts but still counted in pages read, and skip Open Library lookups. Full design in `ARTICLES.md`.
 - **Unknown `/api/*` paths must 404 as JSON** — the SPA catch-all used to answer 200 `text/html` for any unmatched path, so CrossPoint's clipping probe parsed the HTML shell, failed, and reported an incompatible server instead of a missing endpoint. `_spa_fallback` now excludes `api/`.
 - **Docker `--network host`** required so container inherits host's Tailscale and mDNS
@@ -73,6 +78,7 @@ xteink_service/
   content_kind.py          -- book vs article classification (Instapaper ingest)
   koreader_sync.py         -- FastAPI KOReader sync server
   clippings.py             -- /api/v1/clippings sync protocol + UI endpoints
+  paper.py                 -- physical books: page log, ISBN/title lookup, photographed passages
   document_id.py           -- CrossPoint partial-MD5 hash algorithm (from firmware source)
   hash_books.py            -- browses device books, computes hashes for alias resolution
   cleanup_match_switch.py  -- post-match-method-switch clipping dedup + alias repair
@@ -81,7 +87,7 @@ xteink_service/
 tests/
   test_watcher.py, test_status_display.py, test_archiver.py,
   test_vault_writer.py, test_state.py, test_koreader_sync.py, test_document_id.py,
-  test_clippings.py, test_cleanup_match_switch.py, test_content_kind.py
+  test_clippings.py, test_cleanup_match_switch.py, test_content_kind.py, test_paper.py
 test_scripts/
   test-phase{1-5}.sh, test-koreader.sh, test-document-hash.sh, capture-screenshot.sh
 ```
@@ -107,6 +113,7 @@ test_scripts/
 | 11 — Clipping sync | done | `clippings.py` serves `/api/v1/clippings/{doc}` (sync_version 2); `clippings` table in state.db; `/clippings` page plus Screenshots/Highlights/Clippings tabs on each book page |
 | 12 — Instapaper articles | done | `content_kind.py` classifies by device path prefix; `kind` column on `document_aliases`, `vault_root` on `synced_screenshots`; articles collapse into one "Articles" pseudo-book, excluded from completed-book counts, included in pages read; `/articles` page with per-article sections. See `ARTICLES.md` |
 | 13 — Match method cleanup | tooling ready | `cleanup_match_switch.py` de-duplicates clippings and repairs error aliases after switching the device back to Filename. Not yet run: the switch has not been made |
+| 14 — Physical books | done, scanner untested on a device | `paper.py` + `/log/new`: log a page (backdatable), find the book by scanned/typed ISBN or title, photograph a passage, TBR hand-off (queued → reading → done). The barcode scanner needs the APK rebuilt with the `CAMERA` permission and has only been exercised against fakes; the page scanner compiles and packages (checked in the Jenkins container) but has never run on a phone |
 
 ---
 

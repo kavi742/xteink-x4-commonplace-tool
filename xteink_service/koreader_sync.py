@@ -56,6 +56,8 @@ app = FastAPI(title="xteink-service", version="1.0.0")
 # Mount Phase 8+9 API endpoints
 from xteink_service.api import router as api_router  # noqa: E402
 app.include_router(api_router)
+from xteink_service.paper import router as paper_router  # noqa: E402
+app.include_router(paper_router)
 
 
 # ------------------------------------------------------------------ #
@@ -298,8 +300,10 @@ class ProgressStore:
         title: str = "",
         author: str = "",
         extra: str | None = None,
+        timestamp: int | None = None,
     ) -> dict:
-        ts = int(datetime.now(timezone.utc).timestamp())
+        # Only a hand-made entry carries its own time: see paper.py.
+        ts = timestamp if timestamp is not None else int(datetime.now(timezone.utc).timestamp())
         with self._connect() as conn:
             conn.execute(
                 """INSERT INTO progress_updates
@@ -676,7 +680,11 @@ def _linked_documents(document: str) -> list[str]:
     Articles are never linked. Their titles are arbitrary prose that can slug
     together, and pushing one article's position onto another is worse than
     having no cross-device sync for them at all.
+
+    Neither is a physical book logged by hand: a page in a paperback says
+    nothing about where to open an epub of the same title.
     """
+    from xteink_service.paper import is_paper
     try:
         state_db = os.getenv("STATE_DB", "/data/state/state.db")
         with sqlite3.connect(state_db) as conn:
@@ -691,7 +699,8 @@ def _linked_documents(document: str) -> list[str]:
     from xteink_service.booktitle import canonical_book_slug
     by_hash = {
         h: canonical_book_slug(t)
-        for h, t, kind in rows if kind != content_kind.ARTICLE
+        for h, t, kind in rows
+        if kind != content_kind.ARTICLE and not is_paper(h)
     }
     slug = by_hash.get(document)
     if not slug:

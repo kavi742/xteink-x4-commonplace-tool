@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -25,6 +26,44 @@ def _parse_cfi(progress: str | None) -> str | None:
     if stripped.lstrip('-').isdigit():
         return f"p.{stripped}"
     return None
+
+
+_DATE_HEADING = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
+
+
+def _add_to_day(content: str, date_str: str, block: str, newest_first: bool = False) -> str:
+    """Return ``content`` with ``block`` at the end of its ``## date`` section.
+
+    A missing section is created in date order rather than at the end. Until
+    entries could be dated in the past (paper.py) every new day was the newest,
+    so appending was the same thing; a backdated day appended last would
+    collect everything written after it under the wrong date.
+    """
+    lines = content.splitlines(keepends=True)
+    headings = [
+        (i, m.group(1)) for i, ln in enumerate(lines)
+        if (m := _DATE_HEADING.match(ln))
+    ]
+    at = next((i for i, d in headings if d == date_str), None)
+    if at is not None:
+        end = next(
+            (i for i in range(at + 1, len(lines)) if lines[i].startswith("## ")),
+            len(lines),
+        )
+        if end == len(lines):
+            return content + block
+        # Keep the blank line that separates this section from the next.
+        while end > at + 1 and not lines[end - 1].strip():
+            end -= 1
+        return "".join(lines[:end]) + block + "".join(lines[end:])
+
+    after = next(
+        (i for i, d in headings if (d < date_str if newest_first else d > date_str)),
+        None,
+    )
+    if after is None:
+        return content + f"\n## {date_str}\n\n{block}"
+    return "".join(lines[:after]) + f"## {date_str}\n\n{block}\n" + "".join(lines[after:])
 
 
 class VaultWriter:
@@ -54,6 +93,29 @@ class VaultWriter:
         (book_dir / filename).write_bytes(png_data)
         logger.debug("Wrote %s", book_dir / filename)
         return f"{book_slug}/{filename}"
+
+    def write_photo(
+        self, book_title: str, day: date, jpeg_data: bytes, kind: str = "book",
+    ) -> str:
+        """
+        Write a photographed page to <root>/<book>/<date>-photo-NN.jpg, taking
+        the next free NN. Returns the root-relative embed path, like
+        ``write_screenshot``.
+        """
+        date_str = day.strftime("%Y-%m-%d")
+        book_slug = _sanitize(book_title)
+        book_dir = self.vault_path / vault_root_for(kind) / book_slug
+        book_dir.mkdir(parents=True, exist_ok=True)
+        n = 1
+        while (book_dir / f"{date_str}-photo-{n:02d}.jpg").exists():
+            n += 1
+        final = book_dir / f"{date_str}-photo-{n:02d}.jpg"
+        # Syncthing watches this tree, so a peer must never see a partial file.
+        tmp = final.with_name(final.name + ".tmp")
+        tmp.write_bytes(jpeg_data)
+        os.replace(tmp, final)
+        logger.debug("Wrote %s", final)
+        return f"{book_slug}/{final.name}"
 
     # ------------------------------------------------------------------ #
     # Highlight marks                                                      #
@@ -146,21 +208,16 @@ class VaultWriter:
             note_path.parent.mkdir(parents=True, exist_ok=True)
             note_path.write_text(f'---\ntitle: "{book_title}"\n---\n')
 
-        content = note_path.read_text()
-        date_heading = f"## {date_str}"
-
-        with note_path.open("a") as f:
-            if date_heading not in content:
-                f.write(f"\n{date_heading}\n\n")
-            f.write(f"![[{embed_path}]]\n")
-            if ocr_text:
-                body = "\n".join(
-                    f"> {line}" if line.strip() else ">"
-                    for line in ocr_text.splitlines()
-                )
-                f.write(f"> [!quote] OCR text\n{body}\n\n")
-            else:
-                f.write("\n")
+        block = f"![[{embed_path}]]\n"
+        if ocr_text:
+            body = "\n".join(
+                f"> {line}" if line.strip() else ">"
+                for line in ocr_text.splitlines()
+            )
+            block += f"> [!quote] OCR text\n{body}\n\n"
+        else:
+            block += "\n"
+        note_path.write_text(_add_to_day(note_path.read_text(), date_str, block))
 
     # ------------------------------------------------------------------ #
     # Reading log / book timeline (Phase 7)                               #
@@ -205,20 +262,11 @@ class VaultWriter:
                 new_lines.append(new_line)
             log_path.write_text("".join(new_lines))
         else:
-            # New date — insert it right after the "# Reading Log" title line
-            new_lines = []
-            inserted = False
-            for ln in lines:
-                new_lines.append(ln)
-                if not inserted and ln.startswith("# Reading Log"):
-                    new_lines.append("\n")
-                    new_lines.append(f"{date_heading}\n")
-                    new_lines.append("\n")
-                    new_lines.append(new_line)
-                    inserted = True
-            if not inserted:
-                new_lines.append(f"\n{date_heading}\n\n{new_line}")
-            log_path.write_text("".join(new_lines))
+            # New date: this log runs newest first, so it goes above the first
+            # older day, which for today is the top of the file.
+            log_path.write_text(
+                _add_to_day(content, day.strftime("%Y-%m-%d"), new_line, newest_first=True)
+            )
 
     def write_reading_log(
         self,
@@ -324,5 +372,4 @@ class VaultWriter:
                 new_lines.append(new_line)
             book_path.write_text("".join(new_lines))
         else:
-            with book_path.open("a") as f:
-                f.write(f"\n{date_heading}\n\n{new_line}")
+            book_path.write_text(_add_to_day(content, date_str, new_line))

@@ -1,6 +1,15 @@
 <script lang="ts">
 	import type { Book } from '$lib/api';
-	let { book, showCover = true }: { book: Book; showCover?: boolean } = $props();
+	let {
+		book,
+		showCover = true,
+		onpick,
+	}: {
+		book: Book;
+		showCover?: boolean;
+		/** When set, a click hands the book over instead of opening it. */
+		onpick?: (book: Book) => void;
+	} = $props();
 
 	let isCollection = $derived(book.kind === 'articles');
 	let href = $derived(
@@ -23,9 +32,25 @@
 	function hideBrokenCover() {
 		failedUrl = book.cover_url;
 	}
+
+	// The articles collection has no cover of its own to change.
+	let pickable = $derived(!!onpick && !isCollection);
+
+	function pick(event: MouseEvent) {
+		if (!pickable) return;
+		event.preventDefault();
+		onpick?.(book);
+	}
 </script>
 
-<a {href} class="book-card">
+<a
+	{href}
+	class="book-card"
+	class:pickable
+	class:unpickable={!!onpick && !pickable}
+	role={pickable ? 'button' : undefined}
+	onclick={pick}
+>
 	{#if coverUrl}
 		<img
 			class="book-card-cover"
@@ -54,10 +79,22 @@
 			{/if}
 			{#if when} · {when}{/if}
 		</div>
+		{#if pickable}
+			<div class="book-card-pick">{book.cover_url ? 'Change cover' : 'Add cover'}</div>
+		{/if}
 	</div>
 </a>
 
 <style>
+	.pickable { border-style: dashed; border-color: var(--text-muted); }
+	.pickable:hover { border-color: var(--link); }
+	.unpickable { opacity: .45; }
+	.book-card-pick {
+		margin-top: .35rem;
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--link);
+	}
 	.book-card-tag {
 		display: inline-block;
 		margin-left: .35rem;

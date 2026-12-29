@@ -7,7 +7,11 @@
 	import { undo } from '$lib/undo.svelte';
 	import { api } from '$lib/api';
 	import type { Book, HighlightWithMeta } from '$lib/api';
+	import { recentBooks } from '$lib/books';
+	import BottomNav from '$lib/components/BottomNav.svelte';
 	import ScreenshotPanel from '$lib/components/ScreenshotPanel.svelte';
+	import SectionTabs from '$lib/components/SectionTabs.svelte';
+	import SidebarNav from '$lib/components/SidebarNav.svelte';
 	import StatusWidget from '$lib/components/StatusWidget.svelte';
 	import FontSizeControl from '$lib/components/FontSizeControl.svelte';
 	import UndoToast from '$lib/components/UndoToast.svelte';
@@ -27,17 +31,11 @@
 		} catch {}
 	});
 
-	const navLinks = [
-		{ href: '/books',      label: 'Books' },
-		{ href: '/articles',   label: 'Articles' },
-		{ href: '/log',        label: 'Reading Log' },
-		{ href: '/tbr',        label: 'TBR' },
-		{ href: '/highlights', label: 'Highlights' },
-		{ href: '/clippings',  label: 'Clippings' },
-		{ href: '/review',     label: 'Review' },
-		{ href: '/aliases',    label: 'Aliases' },
-		{ href: '/trash',      label: 'Trash' },
-	];
+	// The sidebar shows what is being read now, not the whole shelf: the full
+	// list is the Books page, and repeating it here would not survive a few
+	// hundred titles.
+	const RECENT_BOOKS = 8;
+	let recent = $derived(recentBooks(books, RECENT_BOOKS));
 
 	function entryHref(book: Book) {
 		return book.kind === 'articles' ? '/articles' : `/books/${encodeURIComponent(book.book_title)}`;
@@ -55,10 +53,6 @@
 	function submitSearch(e: Event) {
 		e.preventDefault();
 		if (searchQ.trim()) goto(`/search?q=${encodeURIComponent(searchQ.trim())}`, { invalidateAll: true });
-	}
-
-	function isActive(href: string) {
-		return page.url.pathname === href || page.url.pathname.startsWith(href + '/');
 	}
 </script>
 
@@ -78,19 +72,13 @@
 				/>
 				<button type="submit" style="font-size:12px;padding:.3rem .5rem">↵</button>
 			</form>
-			<nav>
-				<ul class="nav-links">
-					{#each navLinks as link}
-						<li><a href={link.href} class:active={isActive(link.href)}>{link.label}</a></li>
-					{/each}
-				</ul>
-			</nav>
+			<SidebarNav pathname={page.url.pathname} />
 			<StatusWidget />
 		</div>
 		<div class="sidebar-scroll">
-			<p class="section-label">Books</p>
+			<p class="section-label">Recent</p>
 			<ul class="book-index">
-				{#each books as book}
+				{#each recent as book (book.slug)}
 					<li>
 						<a
 							href={entryHref(book)}
@@ -114,6 +102,9 @@
 					</li>
 				{/each}
 			</ul>
+			{#if books.length > recent.length}
+				<a href="/books" style="display:block;font-size:11px;color:var(--text-muted);padding:.2rem .5rem">All books →</a>
+			{/if}
 
 			{#if recentHighlights.length > 0}
 				<p class="section-label" style="margin-top:1rem">Recent highlights</p>
@@ -143,45 +134,15 @@
 				</a>
 			{/if}
 		</div>
-		<div class="sidebar-bottom">
-			<a href="/logs" data-sveltekit-reload class:active={isActive('/logs')}>
-				<span class="sidebar-bottom-icon">▤</span>
-				<span>Logs</span>
-			</a>
-		</div>
 	</aside>
 
 	<main class="main">
+		<SectionTabs pathname={page.url.pathname} />
 		{@render children()}
 	</main>
 </div>
 
-<nav class="bottom-nav">
-	<a href="/books" class:active={isActive('/books')}>
-		<span class="bottom-nav-icon">◧</span>
-		<span>Books</span>
-	</a>
-	<a href="/log" class:active={isActive('/log')}>
-		<span class="bottom-nav-icon">◈</span>
-		<span>Log</span>
-	</a>
-	<a href="/search" class:active={isActive('/search')}>
-		<span class="bottom-nav-icon">⌕</span>
-		<span>Search</span>
-	</a>
-	<a href="/highlights" class:active={isActive('/highlights')}>
-		<span class="bottom-nav-icon">✦</span>
-		<span>Highlights</span>
-	</a>
-	<a href="/tbr" class:active={isActive('/tbr')}>
-		<span class="bottom-nav-icon">○</span>
-		<span>TBR</span>
-	</a>
-	<a href="/logs" data-sveltekit-reload class:active={isActive('/logs')}>
-		<span class="bottom-nav-icon">▤</span>
-		<span>Logs</span>
-	</a>
-</nav>
+<BottomNav pathname={page.url.pathname} />
 
 <FontSizeControl />
 

@@ -33,6 +33,15 @@ When you sync KOReader progress:
 - **Updates book timeline** in `Books/<Title>.md` with percentage and section marker
 - **Shows pages read** — the web UI turns each percentage into an estimated page (e.g. `85% → p149 / ~175`) in the reading log and per-book stats
 
+When you read a physical book:
+
+- **Log the page you are on** from the web UI (Reading Log → **+ Log reading**). The book gets the same reading log, calendar, stats and vault note as one read on the device. Entries can be dated in the past.
+- **Find the book by scanning its barcode**, typing an ISBN, or searching by title. An ISBN gives your own edition's page count and cover.
+- **Photograph a passage** and it is archived, OCR'd and searchable like a device screenshot. In the Android app, **Take photo** opens Google's document scanner instead of the bare camera: it captures the page automatically, lets you crop by dragging the corners, rotate and filter, and can import a photo you took earlier. In a browser the same button opens the plain camera.
+- **Books on your TBR list** move to *reading* on the first page logged and *done* on the last.
+
+The barcode scanner uses the phone's camera from the web page, so it needs https and a browser that can read barcodes (Chrome on Android, and the Android app once rebuilt with the camera permission). The page scanner needs Google Play services and Android 6.0 or later, which is now the app's minimum.
+
 **No custom firmware. No app to install. Just press the button.**
 
 ## Vault Structure
@@ -143,7 +152,10 @@ The vault init script writes `.stignore` into the vault automatically. If you ne
 (?d).obsidian/workspace*
 (?d).obsidian/cache
 (?d).trash
+/Books/*/cover.jpg*
 ```
+
+The last line keeps book covers on the server. They exist for the web UI only, so they are not synced to your laptop or phone. `.stignore` is per device and is never synced itself: this rule belongs in the homelab's copy of the vault. Syncthing re-reads the file on its next full rescan (hourly by default); use **Rescan** on the folder to apply it at once.
 
 ### Tailscale (away from home)
 

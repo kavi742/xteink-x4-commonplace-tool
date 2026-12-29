@@ -81,11 +81,6 @@ img{display:block;max-width:100%}
 .nav-links{list-style:none;display:flex;flex-direction:column;gap:2px;margin-bottom:.75rem}
 .nav-links a{display:block;padding:.3rem .5rem;border-radius:var(--radius);font-size:13px;color:var(--text)}
 .nav-links a:hover{background:var(--active-bg)} .nav-links a.active{background:var(--active-bg);font-weight:600}
-.sidebar-bottom{border-top:1px solid var(--border);padding:.5rem .75rem;flex-shrink:0}
-.sidebar-bottom a{display:flex;align-items:center;gap:.5rem;padding:.3rem .5rem;border-radius:var(--radius);font-size:13px;color:var(--text-muted)}
-.sidebar-bottom a:hover{background:var(--active-bg);color:var(--text)}
-.sidebar-bottom a.active{background:var(--active-bg);color:var(--text);font-weight:600}
-.sidebar-bottom-icon{font-size:13px;opacity:.75}
 .book-index{list-style:none;display:flex;flex-direction:column;gap:1px}
 .book-index a{display:flex;justify-content:space-between;align-items:baseline;padding:.2rem .5rem;border-radius:var(--radius);font-size:12px;color:var(--text-muted)}
 .book-index a:hover,.book-index a.active{background:var(--active-bg);color:var(--text)}

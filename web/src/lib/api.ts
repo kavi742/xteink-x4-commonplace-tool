@@ -11,6 +11,8 @@ export interface Book {
 	kind: 'book' | 'articles';
 	/** Always a path on this backend, never an external URL, so it is safe to render directly. */
 	cover_url: string | null;
+	/** Who decided the cover. `manual` with no `cover_url` means it was removed by hand. */
+	cover_source: CoverSource | null;
 	screenshot_count: number;
 	article_count?: number;
 	last_synced: string | null;
@@ -19,10 +21,27 @@ export interface Book {
 	last_read_at: number | null;
 }
 
-export interface SetCoverResponse {
+export type CoverSource = 'openlibrary' | 'manual';
+
+/** A book's cover after any change to it. */
+export interface CoverState {
 	slug: string;
-	cover_url: string;
-	source: 'openlibrary' | 'manual';
+	cover_url: string | null;
+	source: CoverSource | null;
+}
+
+/** One Open Library cover the reader can pick, from a search or a work's editions. */
+export interface CoverCandidate {
+	cover_id: number;
+	title: string;
+	/** Thumbnail proxied by this backend, never an openlibrary.org URL. */
+	preview_url: string;
+	author?: string;
+	publisher?: string;
+	year?: number | string | null;
+	/** Open Library work id; present on search results that have other editions to browse. */
+	work?: string | null;
+	editions?: number | null;
 }
 
 /** One article as listed by /api/articles. */
@@ -80,6 +99,69 @@ export interface ProgressEntry {
 	page: number | null;
 	page_source: string | null;
 	finishes_book?: boolean;
+}
+
+/** A hand-made entry for a physical book; also the shape of a paper book at its latest entry. */
+export interface PaperEntry {
+	id: number;
+	document: string;
+	title: string;
+	author: string;
+	slug: string;
+	page: number | null;
+	total_pages: number | null;
+	percentage_display: number;
+	at: string;
+	finished: boolean;
+}
+
+/** A book found on Open Library by ISBN or by title. */
+export interface BookCandidate {
+	title: string;
+	author: string;
+	year: number | null;
+	/** The scanned edition's own count for an ISBN; a typical one for a title search. */
+	total_pages: number | null;
+	isbn: string | null;
+	cover_id: number | null;
+}
+
+export interface PaperLogBody {
+	title: string;
+	page: number;
+	author?: string;
+	total_pages?: number;
+	/** YYYY-MM-DD; leave out for "now". */
+	date?: string;
+	tbr_id?: number;
+	cover_id?: number;
+}
+
+export interface PaperLogResult {
+	id: number;
+	document: string;
+	title: string;
+	slug: string;
+	page: number;
+	total_pages: number;
+	percentage_display: number;
+	at: string;
+	finished: boolean;
+	first_entry: boolean;
+	/** The to-be-read entry this reading moved along, if the book is on the list. */
+	tbr: {
+		id: number;
+		title: string;
+		status: TbrBook['status'];
+		/** What it was before this entry, so undoing the entry can put it back. */
+		previous: TbrBook['status'];
+		changed: boolean;
+	} | null;
+}
+
+/** A photographed page, stored as a screenshot of its book. */
+export interface PhotoResult extends Screenshot {
+	duplicate: boolean;
 }
 
 export interface SyncDevice {
@@ -467,14 +549,10 @@ function createApi(customFetch?: Fetch) {
 		return res.json() as Promise<T>;
 	}
 
-	/** Like put, but raises the server's `detail` so a rejected cover URL can
-	 *  tell the reader why rather than showing a bare status code. */
-	async function putWithReason<T>(url: string, body: unknown): Promise<T> {
-		const res = await send(url, {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(body),
-		});
+	/** Raises the server's `detail` so a rejected cover can tell the reader
+	 *  why rather than showing a bare status code. */
+	async function withReason<T>(url: string, init?: RequestInit): Promise<T> {
+		const res = init ? await send(url, init) : await send(url);
 		const data = await res.json().catch(() => null);
 		if (!res.ok) {
 			const detail = data && typeof data.detail === 'string' ? data.detail : null;
@@ -515,14 +593,35 @@ function createApi(customFetch?: Fetch) {
 			exportUrl,
 			exportJson: (slug: string, include: ExportInclude[]) =>
 				get<BookExport>(exportUrl(slug, { format: 'json', include })),
-			setCover: (slug: string, url: string) =>
-				putWithReason<SetCoverResponse>(
-					`/api/books/${encodeURIComponent(slug)}/cover`, { url },
-				),
-			clearCover: (slug: string) =>
-				del<{ title: string; status: string }>(
-					`/api/books/${encodeURIComponent(slug)}/cover`,
-				),
+			setCover: (slug: string, choice: { cover_id: number } | { url: string }) =>
+				withReason<CoverState>(`/api/books/${encodeURIComponent(slug)}/cover`, {
+					method: 'PUT',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(choice),
+				}),
+			uploadCover: (slug: string, file: Blob) =>
+				withReason<CoverState>(`/api/books/${encodeURIComponent(slug)}/cover/image`, {
+					method: 'PUT',
+					headers: { 'Content-Type': file.type || 'application/octet-stream' },
+					body: file,
+				}),
+			/** Deletes the cover for good; the automatic lookup will not bring it back. */
+			removeCover: (slug: string) =>
+				withReason<CoverState>(`/api/books/${encodeURIComponent(slug)}/cover`, {
+					method: 'DELETE',
+				}),
+			/** Drops every hand-made choice and lets Open Library pick again. */
+			resetCover: (slug: string) =>
+				withReason<CoverState>(`/api/books/${encodeURIComponent(slug)}/cover/reset`, {
+					method: 'POST',
+				}),
+		},
+
+		covers: {
+			search: (q: string) =>
+				withReason<CoverCandidate[]>(`/api/covers/search?q=${encodeURIComponent(q)}`),
+			editions: (work: string) =>
+				withReason<CoverCandidate[]>(`/api/covers/editions/${encodeURIComponent(work)}`),
 		},
 
 		articles: {
@@ -630,6 +729,32 @@ function createApi(customFetch?: Fetch) {
 				put<{ updated: number }>(`/api/tbr/${id}`, body),
 			delete: (id: number) =>
 				del<{ deleted: number }>(`/api/tbr/${id}`),
+		},
+
+		paper: {
+			books: () => get<PaperEntry[]>('/api/paper/books'),
+			entries: (limit = 8) => get<PaperEntry[]>(`/api/paper/entries?limit=${limit}`),
+			lookupIsbn: (isbn: string) =>
+				withReason<BookCandidate[]>(`/api/paper/lookup?isbn=${encodeURIComponent(isbn)}`),
+			search: (q: string) =>
+				withReason<BookCandidate[]>(`/api/paper/lookup?q=${encodeURIComponent(q)}`),
+			log: (body: PaperLogBody) =>
+				withReason<PaperLogResult>('/api/paper/log', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(body),
+				}),
+			removeEntry: (id: number) =>
+				withReason<{ deleted: number }>(`/api/paper/log/${id}`, { method: 'DELETE' }),
+			uploadPhoto: (book: string, file: Blob, date?: string) => {
+				const params = new URLSearchParams({ book });
+				if (date) params.set('date', date);
+				return withReason<PhotoResult>(`/api/paper/photos?${params}`, {
+					method: 'POST',
+					headers: { 'Content-Type': file.type || 'application/octet-stream' },
+					body: file,
+				});
+			},
 		},
 
 		readingLog: {

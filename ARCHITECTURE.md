@@ -249,8 +249,24 @@ sidecar keeps a DB-independent backup of the OCR text and metadata.
 (`number_of_pages_median`) with an epub word-count estimate as fallback. Joined
 to `document_aliases`, it turns a reading percentage into a page number.
 
+**`book_covers` table** caches each book's cover (`title`, `cover_path`,
+`version`, `status`, `source`); the JPEG itself lives in the vault at
+`Books/<Title>/cover.jpg`. Rows are keyed by title, so a book usually has one
+per title (screenshot folder and alias). `source = 'openlibrary'` rows come from
+the automatic lookup during File Transfer. `source = 'manual'` rows are the
+reader's own choice — a picked, linked or uploaded cover, or `status = 'none'`
+for a cover that was removed — and they outrank every automatic row for the same
+book and are never refetched. The vault's `.stignore` lists `/Books/*/cover.jpg*`,
+so covers stay on the server and are not synced to other devices.
+
 **CRUD API** (FastAPI, same process as the KOReader sync server):
 - `GET /api/books` — book list with counts
+- `GET`/`PUT`/`DELETE /api/books/{slug}/cover` — serve, replace (Open Library
+  cover id or image URL) or remove a cover; `PUT …/cover/image` uploads one,
+  `POST …/cover/reset` hands it back to the automatic lookup
+- `GET /api/covers/search`, `/api/covers/editions/{work}`,
+  `/api/covers/preview/{cover_id}` — Open Library covers to choose from, with
+  thumbnails proxied so the browser never contacts openlibrary.org
 - `GET /api/books/{slug}/screenshots` — screenshot metadata
 - `GET /api/books/{slug}/reading-calendar` — per-day reading activity (with pages)
 - `GET /api/books/{slug}/reading-stats` — per-book position + page estimate
@@ -260,6 +276,10 @@ to `document_aliases`, it turns a reading percentage into a page number.
 - `GET /api/reading-stats` — aggregate stats (percent + pages read, today/week/month)
 - `GET`/`PUT /api/aliases` — hash → title mapping
 - `GET`/`POST`/`PUT`/`DELETE /api/tbr` — to-be-read list
+- `POST /api/paper/log`, `DELETE /api/paper/log/{id}`, `GET /api/paper/books`,
+  `/api/paper/entries` — reading a physical book, logged by page
+- `GET /api/paper/lookup?isbn=|q=` — find a book on Open Library by ISBN or title
+- `POST /api/paper/photos` — archive a photographed page as a passage
 - `GET`/`POST`/`DELETE /api/screenshots/{id}/highlights` — text highlights
 - `GET /api/search` — full-text search over OCR / notes / highlights
 - `POST /api/vault/rebuild` — rebuild all vault markdown from the DB

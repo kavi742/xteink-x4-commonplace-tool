@@ -8,9 +8,17 @@
  * nav.test.ts fails if a page route is added without a way to reach it.
  */
 
+import type { NavCounts } from '$lib/api';
+
+export type NavCountKey = keyof NavCounts;
+
 export interface NavItem {
 	href: string;
 	label: string;
+	/** Which count to show beside the link. */
+	count?: NavCountKey;
+	/** What that count is of, when it is not simply "how many": "due", "unmapped". */
+	countOf?: string;
 	/** Served by the backend rather than the SPA router, so it needs a full load. */
 	reload?: boolean;
 }
@@ -37,18 +45,18 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: 'library',
 		label: 'Library',
 		items: [
-			{ href: '/books', label: 'Books' },
-			{ href: '/articles', label: 'Articles' },
-			{ href: '/tbr', label: 'TBR' },
+			{ href: '/books', label: 'Books', count: 'books' },
+			{ href: '/articles', label: 'Articles', count: 'articles' },
+			{ href: '/tbr', label: 'TBR', count: 'tbr', countOf: 'to read' },
 		],
 	},
 	{
 		id: 'passages',
 		label: 'Passages',
 		items: [
-			{ href: '/highlights', label: 'Highlights' },
-			{ href: '/clippings', label: 'Clippings' },
-			{ href: '/review', label: 'Review' },
+			{ href: '/highlights', label: 'Highlights', count: 'highlights' },
+			{ href: '/clippings', label: 'Clippings', count: 'clippings' },
+			{ href: '/review', label: 'Review', count: 'review', countOf: 'due' },
 		],
 	},
 	{
@@ -56,6 +64,7 @@ export const NAV_GROUPS: NavGroup[] = [
 		label: 'Activity',
 		items: [
 			{ href: '/log', label: 'Reading Log' },
+			{ href: '/stats', label: 'Stats' },
 			{ href: '/log/new', label: 'Log a paper book' },
 		],
 	},
@@ -64,8 +73,8 @@ export const NAV_GROUPS: NavGroup[] = [
 		label: 'Maintenance',
 		collapsed: true,
 		items: [
-			{ href: '/aliases', label: 'Aliases' },
-			{ href: '/trash', label: 'Trash' },
+			{ href: '/aliases', label: 'Aliases', count: 'aliases', countOf: 'unmapped' },
+			{ href: '/trash', label: 'Trash', count: 'trash' },
 			{ href: '/logs', label: 'Logs', reload: true },
 		],
 	},
@@ -127,4 +136,10 @@ export function moreGroups(): NavGroup[] {
 	return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !direct.has(i.href)) })).filter(
 		(g) => g.items.length > 0,
 	);
+}
+
+/** The number to show beside a link, or null when there is nothing to show. */
+export function countFor(item: NavItem, counts: NavCounts | undefined): number | null {
+	const n = item.count ? counts?.[item.count] : undefined;
+	return typeof n === 'number' && n > 0 ? n : null;
 }

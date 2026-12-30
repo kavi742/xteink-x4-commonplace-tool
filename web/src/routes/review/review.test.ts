@@ -40,7 +40,7 @@ function queue(items: ReviewItem[]): ReviewResponse {
 
 function mount(items: ReviewItem[]) {
 	return render(ReviewPage, {
-		props: { data: { books: [], strategy: 'spaced' as const, queue: queue(items) } },
+		props: { data: { books: [], counts: {}, strategy: 'spaced' as const, queue: queue(items) } },
 	});
 }
 
@@ -123,7 +123,7 @@ describe('/review', () => {
 
 	it('reports a queue that could not be loaded', () => {
 		render(ReviewPage, {
-			props: { data: { books: [], strategy: 'spaced' as const, queue: null } },
+			props: { data: { books: [], counts: {}, strategy: 'spaced' as const, queue: null } },
 		});
 		expect(screen.getByText('The review queue could not be loaded.')).toBeTruthy();
 	});

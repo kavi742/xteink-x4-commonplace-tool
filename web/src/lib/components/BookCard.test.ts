@@ -1,9 +1,9 @@
 /**
- * Tests for the book card cover.
+ * Tests for the book card.
  *
- * A missing cover must render no image element at all, not an empty box, so the
- * card collapses to its text. A cover that fails to load has to reach the same
- * state, because a broken-image icon is worse than no cover.
+ * Every card in the grid is the same shape, so a book with no cover gets a
+ * tile carrying its title rather than an image. A cover that fails to load has
+ * to reach that same state, because a broken-image icon is worse than no cover.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/svelte';
@@ -53,6 +53,28 @@ describe('BookCard cover', () => {
 		expect(img).not.toBeNull();
 		await fireEvent.error(img!);
 		expect(container.querySelector('img')).toBeNull();
+	});
+
+	it('draws a title tile in the grid where the cover would be, and nothing in a list', () => {
+		const grid = render(BookCard, { props: { book: book() } });
+		const tile = grid.container.querySelector('.bc-tile');
+		// Hyphens become spaces so a folder-style title can wrap inside the tile.
+		expect(tile).toHaveTextContent('A Short Stay in Hell');
+		// The same title is read out from the card body, so the tile is decorative.
+		expect(tile).toHaveAttribute('aria-hidden', 'true');
+		grid.unmount();
+
+		const list = render(BookCard, { props: { book: book(), layout: 'list', showCover: false } });
+		expect(list.container.querySelector('.bc-cover')).toBeNull();
+	});
+
+	it('shows progress as a bar, and none for a book that has never synced', () => {
+		const { unmount } = render(BookCard, { props: { book: book() } });
+		expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '17.1');
+		unmount();
+
+		render(BookCard, { props: { book: book({ percentage_display: null }) } });
+		expect(screen.queryByRole('progressbar')).toBeNull();
 	});
 
 	it('still renders the title and meta without a cover', () => {

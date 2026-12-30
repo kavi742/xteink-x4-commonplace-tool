@@ -79,6 +79,7 @@
 	.clip-link { display: block; color: inherit; text-decoration: none; cursor: pointer; }
 	.clip-text {
 		margin: 0;
+		max-width: var(--measure);
 		font-family: var(--font-serif);
 		font-size: 14px;
 		line-height: 1.6;

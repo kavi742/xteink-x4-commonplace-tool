@@ -43,16 +43,16 @@
 {#snippet groupList(groups: Group[])}
 	{#each groups as g}
 		{@const href = groupHref(g)}
-		<section style="margin-bottom:2rem">
-			<p class="date-heading">
+		<section class="passage-col" style="margin-bottom:2rem">
+			<p class="date-heading group-heading">
 				{#if href}
 					<a {href} style="color:inherit">{g.title}</a>
 				{:else}
 					<span>{g.title}</span>
 				{/if}
-				<span style="font-weight:400;margin-left:.5rem">({g.items.length})</span>
+				<span class="group-count">({g.items.length})</span>
 				{#if g.mapped && g.kind === 'book'}
-					<span style="float:right">
+					<span class="group-tools">
 						<ExportMenu slug={g.title} defaultInclude={['clippings']} />
 					</span>
 				{/if}

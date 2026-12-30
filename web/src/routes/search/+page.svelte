@@ -111,7 +111,7 @@
 		<p style="font-size:12px;color:var(--text-muted);margin-bottom:1rem">
 			{shown} result{shown === 1 ? '' : 's'}{title ? ` for ${title}` : ''}
 		</p>
-		<div style="display:flex;flex-direction:column;gap:.75rem">
+		<div class="passage-col" style="display:flex;flex-direction:column;gap:.75rem">
 			{#each response.results as hit}
 				{#if hit.screenshot_id !== null}
 					<div
@@ -195,6 +195,7 @@
 	.search-body { flex: 1; min-width: 0; }
 	.search-title { font-size: 13px; font-weight: 600; margin-bottom: .3rem; }
 	.search-snippet {
+		max-width: var(--measure);
 		font-family: var(--font-serif);
 		font-size: 12px;
 		line-height: 1.6;

@@ -32,6 +32,8 @@ When you sync KOReader progress:
 - **Writes reading log** to `Reading Log/YYYY-MM-DD.md` and `Reading Log.md` (all-time, newest first)
 - **Updates book timeline** in `Books/<Title>.md` with percentage and section marker
 - **Shows pages read** — the web UI turns each percentage into an estimated page (e.g. `85% → p149 / ~175`) in the reading log and per-book stats
+- **Stats** — pages read this week, month and year, your reading streak, a year-long heatmap of reading days and the books you read most (**Stats**, beside the Reading Log)
+- **Opens on what you are reading** — the library leads with a *Continue reading* row, then shelves (All / Reading / Finished) as an even cover grid or a compact list, sorted by most recently read
 
 When you read a physical book:
 

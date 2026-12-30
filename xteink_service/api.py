@@ -19,6 +19,8 @@ Mounted on the koreader_sync FastAPI app (port 8090):
   GET  /api/screenshots/{id}/image     — serve PNG from vault filesystem
   PUT  /api/screenshots/{id}           — update ocr_corrected / user_notes
   GET  /api/reading-log                — KOReader progress history (with titles)
+  GET  /api/reading-activity           — reading per day across all books (Stats page)
+  GET  /api/nav-counts                 — counts shown beside navigation entries
   GET  /api/devices                    — KOReader sync clients (X4, Kindle, …)
   GET  /api/aliases                    — hash → title table
   PUT  /api/aliases/{hash}             — set/update a book title alias
@@ -1164,6 +1166,186 @@ async def reading_stats():
         "books_read": _completed("book"),
         "articles_read": _completed(ARTICLE),
     }
+
+
+# ------------------------------------------------------------------ #
+# Reading activity — the Stats page                                    #
+# ------------------------------------------------------------------ #
+
+TOP_BOOKS = 8
+
+
+def _streaks(read_days: list[date], today: date) -> dict:
+    """Current and longest run of consecutive reading days (``read_days`` ascending).
+
+    The current run still counts when it ended yesterday, so it does not drop
+    to zero every morning before the day's reading has synced.
+    """
+    longest = run = 0
+    previous: date | None = None
+    for day in read_days:
+        run = run + 1 if previous is not None and (day - previous).days == 1 else 1
+        longest = max(longest, run)
+        previous = day
+    alive = previous is not None and (today - previous).days <= 1
+    return {"current": run if alive else 0, "longest": longest}
+
+
+@router.get("/api/reading-activity")
+async def reading_activity():
+    """Reading per local calendar day across every book — powers the Stats page.
+
+    A day's reading is the forward progress made that day, as in the per-book
+    calendar. Copies of one book (a second device, a re-keyed file, a paper
+    copy) are measured as one book, so reaching 40% on a second copy does not
+    count that 40% again. Articles add pages but no percentage, as in
+    ``/api/reading-stats``.
+    """
+    try:
+        with _koreader_conn() as conn:
+            rows = conn.execute(
+                "SELECT document, percentage, timestamp FROM progress_updates"
+            ).fetchall()
+    except Exception:
+        rows = []
+
+    titles: dict[str, str] = {}
+    kinds: dict[str, str] = {}
+    try:
+        with _state_conn() as conn:
+            for h, title, kind in alias_rows(conn):
+                titles[h] = title
+                kinds[h] = kind
+    except Exception:
+        pass
+    pages_by_hash = _pages_by_hash()
+
+    books: dict[str, dict] = {}
+    for r in rows:
+        doc = r["document"]
+        title = titles.get(doc)
+        kind = ARTICLE if kinds.get(doc) == ARTICLE else "book"
+        key = f"{kind}:{canonical_book_slug(title, kind)}" if title else doc
+        book = books.setdefault(
+            key, {"title": title, "kind": kind, "total_pages": 0, "furthest": {}}
+        )
+        info = pages_by_hash.get(doc)
+        if info and not book["total_pages"]:
+            book["total_pages"] = info["total_pages"]
+        day = datetime.fromtimestamp(r["timestamp"]).date()
+        book["furthest"][day] = max(book["furthest"].get(day, 0.0), r["percentage"])
+
+    today = date.today()
+    since = {
+        "week": today - timedelta(days=today.weekday()),   # Monday
+        "month": today.replace(day=1),
+        "year": today.replace(month=1, day=1),
+        "all_time": date.min,
+    }
+
+    by_day: dict[date, dict] = {}
+    this_year: list[dict] = []
+    for book in books.values():
+        reached = 0.0
+        year = {
+            "title": book["title"],
+            "slug": canonical_book_slug(book["title"]) if book["title"] else "",
+            "pages": 0.0, "percent": 0.0, "days": 0,
+        }
+        for day in sorted(book["furthest"]):
+            read = book["furthest"][day] - reached
+            if read <= 0:
+                continue
+            reached = book["furthest"][day]
+            pages = read * book["total_pages"]
+            entry = by_day.setdefault(day, {"pages": 0.0, "percent": 0.0, "books": 0})
+            entry["pages"] += pages
+            if book["kind"] != ARTICLE:
+                entry["percent"] += read
+                entry["books"] += 1
+            if day >= since["year"]:
+                year["pages"] += pages
+                year["percent"] += read
+                year["days"] += 1
+        if year["days"] and book["title"] and book["kind"] != ARTICLE:
+            this_year.append(year)
+
+    read_days = sorted(by_day)
+    totals = {
+        period: {
+            "pages": round(sum(by_day[d]["pages"] for d in read_days if d >= start)),
+            "percent": round(sum(by_day[d]["percent"] for d in read_days if d >= start) * 100, 1),
+            "days": sum(1 for d in read_days if d >= start),
+        }
+        for period, start in since.items()
+    }
+    this_year.sort(key=lambda b: (-b["pages"], -b["percent"], b["title"].lower()))
+
+    return {
+        "today": today.isoformat(),
+        "days": [
+            {
+                "date": day.isoformat(),
+                "pages": round(by_day[day]["pages"]),
+                "percent": round(by_day[day]["percent"] * 100, 1),
+                "books": by_day[day]["books"],
+            }
+            for day in read_days
+        ],
+        "streak": _streaks(read_days, today),
+        "totals": totals,
+        "top_books": [
+            {**b, "pages": round(b["pages"]), "percent": round(b["percent"] * 100, 1)}
+            for b in this_year[:TOP_BOOKS]
+        ],
+    }
+
+
+@router.get("/api/nav-counts")
+async def nav_counts():
+    """How much sits behind each navigation entry.
+
+    A count that cannot be read is left out rather than reported as zero, so
+    the navigation shows nothing instead of a wrong number.
+    """
+    from xteink_service import clippings as clippings_mod
+
+    def _highlights() -> int:
+        with _state_conn() as conn:
+            return conn.execute(
+                "SELECT COUNT(*) FROM highlights h "
+                "JOIN synced_screenshots s ON s.id = h.screenshot_id "
+                "WHERE h.deleted_at IS NULL"
+            ).fetchone()[0]
+
+    def _tbr() -> int:
+        with _state_conn() as conn:
+            _ensure_tbr(conn)
+            return conn.execute(
+                "SELECT COUNT(*) FROM tbr_books WHERE status != 'done'"
+            ).fetchone()[0]
+
+    async def _trash() -> int:
+        return sum((await trash())["counts"].values())
+
+    async def _aliases() -> int:
+        return len(await list_unresolved_aliases())
+
+    counts: dict[str, int] = {}
+    for name, count in (
+        ("tbr", _tbr),
+        ("highlights", _highlights),
+        ("clippings", lambda: sum(clippings_mod.clipping_counts_by_document().values())),
+        ("review", lambda: resurface.review(_state_db(), "spaced", None, 1)["total_candidates"]),
+        ("aliases", _aliases),
+        ("trash", _trash),
+    ):
+        try:
+            value = count()
+            counts[name] = await value if hasattr(value, "__await__") else value
+        except Exception:
+            continue
+    return counts
 
 
 # ------------------------------------------------------------------ #

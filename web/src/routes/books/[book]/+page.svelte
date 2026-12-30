@@ -4,8 +4,8 @@
 	import ClippingCard from '$lib/components/ClippingCard.svelte';
 	import CoverEditor from '$lib/components/CoverEditor.svelte';
 	import ExportMenu from '$lib/components/ExportMenu.svelte';
+	import HighlightEntry from '$lib/components/HighlightEntry.svelte';
 	import { api, type Screenshot, type Clipping, type HighlightWithMeta } from '$lib/api';
-	import { panel } from '$lib/panel.svelte';
 	import { undo } from '$lib/undo.svelte';
 
 	let { data } = $props();
@@ -54,6 +54,23 @@
 
 	let allIds = $derived(screenshots.map(s => s.id));
 	let visibleCount = $derived(grouped.reduce((n, [, s]) => n + s.length, 0));
+
+	let hasProgress = $derived(!!readingStats && readingStats.current_pct > 0);
+	let hasAside = $derived(hasProgress || calendar.length > 0);
+	// Closed by default where the pane sits above the content (a phone); on a
+	// wide window it is a column of its own and CSS shows it regardless.
+	let asideOpen = $state(false);
+	let asideSummary = $derived.by(() => {
+		if (!readingStats || !hasProgress) return 'Reading calendar';
+		const parts: string[] = [];
+		if (readingStats.total_pages) {
+			const approx = readingStats.page_source === 'paper' ? '' : '~';
+			parts.push(`p${readingStats.current_page} / ${approx}${readingStats.total_pages}`);
+		}
+		parts.push(`${readingStats.current_pct}%`);
+		parts.push(`${readingStats.days_read} day${readingStats.days_read === 1 ? '' : 's'} read`);
+		return parts.join(' · ');
+	});
 </script>
 
 <div style="display:flex;align-items:baseline;gap:.75rem;margin-bottom:1.25rem">
@@ -77,7 +94,20 @@
 	/>
 {/if}
 
-{#if readingStats && readingStats.current_pct > 0}
+<div class="book-layout" class:has-aside={hasAside}>
+{#if hasAside}
+<aside class="book-aside" aria-label="Reading progress">
+	<button
+		class="aside-toggle"
+		aria-expanded={asideOpen}
+		aria-controls="book-aside-body"
+		onclick={() => (asideOpen = !asideOpen)}
+	>
+		<span>{asideSummary}</span>
+		<span aria-hidden="true">{asideOpen ? '▴' : '▾'}</span>
+	</button>
+	<div id="book-aside-body" class="aside-body" class:closed={!asideOpen}>
+{#if readingStats && hasProgress}
 	<section class="reading-stats">
 		{#if readingStats.total_pages}
 			<div class="rs-stat">
@@ -103,12 +133,16 @@
 {/if}
 
 {#if calendar.length > 0}
-	<section style="margin-bottom:1.5rem">
+	<section>
 		<div class="section-label">Reading calendar</div>
 		<ReadingCalendar days={calendar} />
 	</section>
 {/if}
+	</div>
+</aside>
+{/if}
 
+<div class="book-main">
 <div class="tabs" role="tablist">
 	<button role="tab" aria-selected={tab === 'screenshots'} class:active={tab === 'screenshots'}
 		onclick={() => (tab = 'screenshots')}>Screenshots <span class="tab-n">{screenshots.length}</span></button>
@@ -141,30 +175,13 @@
 	{#if highlights.length === 0}
 		<p class="empty">No highlights for this book. Open a screenshot and select text to highlight.</p>
 	{:else}
-		<div style="display:flex;flex-direction:column;gap:.5rem">
-			{#each highlights as h}
-				<div
-					class="highlight-entry"
-					onclick={() => panel.open(h.screenshot_id, highlights.map(x => x.screenshot_id))}
-					role="button"
-					tabindex="0"
-					onkeydown={(e) => e.key === 'Enter' && panel.open(h.screenshot_id, [])}
-				>
-					<div class="highlight-thumb">
-						{#if h.vault_png_path}
-							<img src={api.screenshots.imageUrl(h.screenshot_id)} alt="" loading="lazy" />
-						{/if}
-					</div>
-					<div class="highlight-body">
-						<mark class="highlight-text">{h.selected_text}</mark>
-						<p class="highlight-meta">{h.sync_date}</p>
-					</div>
-					<button
-						class="highlight-del"
-						onclick={(e) => { e.stopPropagation(); removeHighlight(h.id); }}
-						title="Remove"
-					>×</button>
-				</div>
+		<div class="passage-col" style="display:flex;flex-direction:column;gap:.5rem">
+			{#each highlights as h (h.id)}
+				<HighlightEntry
+					highlight={h}
+					siblings={highlights.map((x) => x.screenshot_id)}
+					onDelete={() => removeHighlight(h.id)}
+				/>
 			{/each}
 		</div>
 	{/if}
@@ -175,19 +192,44 @@
 			Settings &rsaquo; KOReader Sync &rsaquo; Sync Clippings and sync.
 		</p>
 	{:else}
-		<div style="display:flex;flex-direction:column;gap:.5rem">
+		<div class="passage-col" style="display:flex;flex-direction:column;gap:.5rem">
 			{#each clippings as c}
 				<ClippingCard clipping={c} onDelete={() => removeClipping(c.id)} />
 			{/each}
 		</div>
 	{/if}
 {/if}
+</div>
+</div>
 
 <style>
 	.cover-btn { display: inline-flex; align-items: center; gap: .35rem; font-size: 12px; padding: .25rem .6rem; }
 	.cover-btn img { width: 12px; height: auto; border-radius: 1px; }
 	.log-link { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); color: var(--text); }
 	.log-link:hover { border-color: var(--text-muted); color: var(--text); }
+
+	/* What was captured from the book comes first. Progress and the calendar
+	   are context: a column beside it on a wide window, one folded line above
+	   it otherwise. */
+	.book-main { min-width: 0; }
+	.aside-toggle {
+		display: flex;
+		justify-content: space-between;
+		gap: .75rem;
+		width: 100%;
+		margin-bottom: 1rem;
+		font-size: 13px;
+		text-align: left;
+		color: var(--text-muted);
+	}
+	.aside-body.closed { display: none; }
+	@media (min-width: 1100px) {
+		.book-layout.has-aside { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 0 2rem; align-items: start; }
+		.book-aside { grid-column: 2; grid-row: 1; }
+		.book-main { grid-column: 1; grid-row: 1; }
+		.aside-toggle { display: none; }
+		.aside-body.closed { display: block; }
+	}
 
 	.reading-stats { display: flex; flex-wrap: wrap; gap: 1.75rem; margin-bottom: 1.5rem; padding: 1rem 1.1rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; }
 	.rs-stat { display: flex; flex-direction: column; }

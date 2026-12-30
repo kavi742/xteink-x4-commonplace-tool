@@ -27,7 +27,7 @@
 > |-------|-------|
 > | **Library** | Books, Articles, TBR |
 > | **Passages** | Highlights, Clippings, Review |
-> | **Activity** | Reading Log, Log a paper book |
+> | **Activity** | Reading Log, Stats, Log a paper book |
 > | **Maintenance** (folded in the sidebar) | Aliases, Trash, Logs |
 >
 > - **Desktop**: the sidebar lists the groups, then the eight most recently active books (the
@@ -36,6 +36,9 @@
 >   pages appear as tabs at the top of its landing pages; More lists everything the bar does not
 >   open directly.
 > - Adding a page route without a way to reach it fails `nav.test.ts`.
+> - Links carry a count where there is something to count (`/api/nav-counts`, plus the book
+>   list the layout already loads): how many highlights and clippings, passages due for
+>   review, open TBR books, unmapped aliases, items in the trash. Zero shows nothing.
 
 | Element | Route | Content |
 |---------|-------|---------|
@@ -54,6 +57,22 @@ Book index below nav links: alphabetical list of all book titles with screenshot
 
 ### `/books` — Book Gallery
 
+> **As built (2026-12-29).** The list below is the original plan. The page now opens on what is
+> being read:
+>
+> - **Continue reading**: unfinished books read in the last 30 days, most recent first, each
+>   with its cover, progress bar and when it was last read. A swipeable row on the phone.
+> - **Shelves**: All, Reading, Finished (finished = 95%, as in the backend), with counts.
+>   Books that have screenshots but no synced progress, and the Articles collection, appear
+>   on All only.
+> - **Sort**: recently read (default), title, progress. **Layout**: cover grid or compact list.
+>   Shelf, sort and layout are remembered in `localStorage`.
+> - **The grid is even**: every tile is 2:3 and rows read left to right. A book with no cover
+>   gets a tile carrying its title on a tint derived from the title, so it is the same tile
+>   every time. "Hide covers" turns every tile into a title tile.
+>
+> The shelf and ordering rules are in [`web/src/lib/books.ts`](web/src/lib/books.ts).
+
 - **Main column**: masonry grid of book cards
 - Each **BookCard** shows:
   - Book title
@@ -66,11 +85,32 @@ Book index below nav links: alphabetical list of all book titles with screenshot
 
 - **Reading stats card**: current page (`p149 / ~175`), percent, days read, sessions
 - **Reading calendar**: month heatmap of days read (tooltips show the day's end page)
+- The stats card and calendar are context, not content: on a window 1100px or wider they sit in
+  a column to the right of the tabs; below that they fold into one line above the tabs
+  (`p150 / ~349 · 43.1% · 15 days read`) that opens on tap
 - **Main column**: masonry grid of ScreenshotCards for that book
   - Sorted by date (newest first within each `## YYYY-MM-DD` group)
   - Date headings separate groups
 - **Left sidebar** highlights the active book
 - Clicking a ScreenshotCard opens the **Detail Panel** (no navigation)
+
+### `/highlights` — Passages landing page
+
+- Opens with the **passage of the day**: one highlight or clipping, the same one all day (the
+  review queue's random strategy seeded with the date), and a link to the review queue saying
+  how many passages are due.
+- Quoted text is capped at about 70 characters a line (`--measure` in `app.css`) here and on
+  Clippings, Review, Search and On this day; passage lists stop at `--passage-col` instead of
+  spanning the window.
+
+### `/stats` — Stats
+
+- Pages read today / this week / month / year / all time (percent when no book has a page
+  count), current and longest streak, days read, books being read and finished.
+- A year of days as a heatmap (weeks start on Monday, like the week totals; a day is graded
+  against the 90th-percentile day so one large first sync does not flatten the rest), the last
+  30 days as bars, this year by month, and the year's most-read books.
+- All from `/api/reading-activity`, where copies of one book are measured as one.
 
 ### `/log` — Reading Log
 
@@ -183,6 +223,9 @@ src/routes/
   log/
     +page.svelte          ← reading log timeline
     +page.ts              ← load reading log
+  stats/
+    +page.svelte          ← pages read, streak, year heatmap, last 30 days, months, most-read books
+    +page.ts              ← load /api/reading-activity + /api/reading-stats
   tbr/
     +page.svelte          ← TBR list
     +page.ts              ← load TBR items

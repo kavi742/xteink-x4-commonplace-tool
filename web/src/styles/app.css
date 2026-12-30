@@ -121,6 +121,18 @@ img{display:block;max-width:100%}
 .page-title{font-size:18px;font-weight:700;margin-bottom:1.5rem}
 .empty{color:var(--text-muted);font-size:13px;padding:3rem 0;text-align:center}
 
+/* Reading measure. Quoted text is capped at about 70 characters a line (54ch
+   of a serif face, whose "0" is wider than its average letter), and a list of
+   passages stops where its text does instead of spanning the window. */
+:root{--measure:54ch;--passage-col:44rem}
+.measure{max-width:var(--measure)}
+.passage-col{max-width:var(--passage-col)}
+/* A group's title, its count and its tools on one line. The tools used to be
+   floated, and the float narrowed every card beside it. */
+.group-heading{display:flex;align-items:baseline;gap:.5rem}
+.group-heading .group-count{font-weight:400}
+.group-heading .group-tools{margin-left:auto}
+
 .sidebar-highlight{display:flex;flex-direction:column;gap:2px;text-align:left;background:none;border:1px solid var(--border);border-radius:var(--radius);padding:.35rem .5rem;width:100%;cursor:pointer}
 .sidebar-highlight:hover{border-color:var(--text-muted)}
 .sidebar-mark{font-family:var(--font-serif);font-size:11px;line-height:1.4;background:var(--mark-bg);color:var(--mark-fg);padding:.1rem .2rem;border-radius:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

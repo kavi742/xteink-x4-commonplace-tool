@@ -52,7 +52,7 @@ afterEach(() => {
 
 describe('/trash', () => {
 	it('renders every non-empty bucket with its count', () => {
-		render(TrashPage, { props: { data: { books: [], trash: trash() } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: trash() } } });
 
 		expect(screen.getByText('Highlights')).toBeInTheDocument();
 		expect(screen.getByText('Clippings')).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe('/trash', () => {
 	});
 
 	it('renders no section at all for an empty bucket', () => {
-		render(TrashPage, { props: { data: { books: [], trash: trash() } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: trash() } } });
 		expect(screen.queryByText('Writing')).toBeNull();
 	});
 
@@ -84,7 +84,7 @@ describe('/trash', () => {
 				},
 			],
 		});
-		render(TrashPage, { props: { data: { books: [], trash: data } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: data } } });
 
 		expect(screen.getByText('Writing')).toBeInTheDocument();
 		expect(screen.getByText('On attention')).toBeInTheDocument();
@@ -96,13 +96,13 @@ describe('/trash', () => {
 			highlights: [],
 			clippings: [],
 		});
-		render(TrashPage, { props: { data: { books: [], trash: data } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: data } } });
 		expect(screen.getByText(/Nothing in the trash/)).toBeInTheDocument();
 	});
 
 	it('the purge button opens a confirmation and calls nothing until confirmed', async () => {
 		const spy = vi.spyOn(api.trash, 'purgeClipping');
-		render(TrashPage, { props: { data: { books: [], trash: trash() } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: trash() } } });
 
 		screen.getAllByRole('button', { name: 'Purge' })[1].click();
 
@@ -118,7 +118,7 @@ describe('/trash', () => {
 			undo_token: null,
 		});
 		vi.spyOn(api.trash, 'get').mockResolvedValue(trash());
-		render(TrashPage, { props: { data: { books: [], trash: trash() } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: trash() } } });
 
 		screen.getAllByRole('button', { name: 'Purge' })[1].click();
 		(await screen.findByRole('button', { name: 'Purge permanently' })).click();
@@ -129,7 +129,7 @@ describe('/trash', () => {
 
 	it('cancelling the purge closes the dialog without calling the API', async () => {
 		const spy = vi.spyOn(api.trash, 'purgeHighlight');
-		render(TrashPage, { props: { data: { books: [], trash: trash() } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: trash() } } });
 
 		screen.getAllByRole('button', { name: 'Purge' })[0].click();
 		(await screen.findByRole('button', { name: 'Cancel' })).click();
@@ -141,7 +141,7 @@ describe('/trash', () => {
 	it('a clipping whose text was discarded cannot be restored', () => {
 		const data = trash();
 		data.clippings[0].restorable = false;
-		render(TrashPage, { props: { data: { books: [], trash: data } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: data } } });
 
 		const restore = screen.getAllByRole('button', { name: 'Restore' })[1];
 		expect(restore).toBeDisabled();
@@ -151,7 +151,7 @@ describe('/trash', () => {
 	it('restoring a highlight calls the restore route', async () => {
 		const spy = vi.spyOn(api.trash, 'restoreHighlight').mockResolvedValue({} as never);
 		vi.spyOn(api.trash, 'get').mockResolvedValue(trash());
-		render(TrashPage, { props: { data: { books: [], trash: trash() } } });
+		render(TrashPage, { props: { data: { books: [], counts: {}, trash: trash() } } });
 
 		screen.getAllByRole('button', { name: 'Restore' })[0].click();
 

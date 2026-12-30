@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { api } from '$lib/api';
 	import ExportMenu from '$lib/components/ExportMenu.svelte';
-	import { panel } from '$lib/panel.svelte';
+	import HighlightEntry from '$lib/components/HighlightEntry.svelte';
+	import PassageOfDay from '$lib/components/PassageOfDay.svelte';
 	import { undo } from '$lib/undo.svelte';
 	import type { HighlightWithMeta } from '$lib/api';
 
@@ -33,88 +34,29 @@
 
 <h1 class="page-title">Highlights</h1>
 
+<PassageOfDay item={data.passageOfDay} due={data.counts?.review ?? 0} />
+
 {#if highlights.length === 0}
 	<p class="empty">No highlights yet. Open a screenshot and select text to highlight.</p>
 {:else}
 	{#each grouped as [book, items]}
-		<section style="margin-bottom:2rem">
-			<p class="date-heading">
+		<section class="passage-col" style="margin-bottom:2rem">
+			<p class="date-heading group-heading">
 				<a href="/books/{encodeURIComponent(book)}" style="color:inherit">{book}</a>
-				<span style="font-weight:400;margin-left:.5rem">({items.length})</span>
-				<span style="float:right">
+				<span class="group-count">({items.length})</span>
+				<span class="group-tools">
 					<ExportMenu slug={book} defaultInclude={['highlights']} />
 				</span>
 			</p>
 			<div style="display:flex;flex-direction:column;gap:.5rem">
-				{#each items as h}
-					<div
-						class="highlight-entry"
-						onclick={() => panel.open(h.screenshot_id, items.map(x => x.screenshot_id))}
-						role="button"
-						tabindex="0"
-						onkeydown={(e) => e.key === 'Enter' && panel.open(h.screenshot_id, [])}
-					>
-						<div class="highlight-thumb">
-							{#if h.vault_png_path}
-								<img src={api.screenshots.imageUrl(h.screenshot_id)} alt="" loading="lazy" />
-							{/if}
-						</div>
-						<div class="highlight-body">
-							<mark class="highlight-text">{h.selected_text}</mark>
-							<p class="highlight-meta">{h.sync_date}</p>
-						</div>
-						<button
-							class="highlight-del"
-							onclick={(e) => { e.stopPropagation(); remove(h.id); }}
-							title="Remove"
-						>×</button>
-					</div>
+				{#each items as h (h.id)}
+					<HighlightEntry
+						highlight={h}
+						siblings={items.map((x) => x.screenshot_id)}
+						onDelete={() => remove(h.id)}
+					/>
 				{/each}
 			</div>
 		</section>
 	{/each}
 {/if}
-
-<style>
-	.highlight-entry {
-		display: flex;
-		gap: .75rem;
-		align-items: flex-start;
-		background: var(--bg-card);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		padding: .6rem;
-		cursor: pointer;
-	}
-	.highlight-entry:hover { border-color: var(--text-muted); }
-	.highlight-thumb {
-		flex: 0 0 80px;
-		height: 60px;
-		overflow: hidden;
-		border-radius: 2px;
-		background: var(--bg-sidebar);
-	}
-	.highlight-thumb img { width: 100%; height: 100%; object-fit: cover; }
-	.highlight-body { flex: 1; min-width: 0; }
-	.highlight-text {
-		display: block;
-		font-family: var(--font-serif);
-		font-size: 13px;
-		line-height: 1.5;
-		background: #eed49f;
-		color: #24273a;
-		padding: .15rem .3rem;
-		border-radius: 2px;
-	}
-	.highlight-meta { font-size: 11px; color: var(--text-muted); margin-top: .3rem; }
-	.highlight-del {
-		border: none;
-		background: none;
-		color: var(--text-muted);
-		font-size: 16px;
-		line-height: 1;
-		padding: 0 .2rem;
-		cursor: pointer;
-		align-self: center;
-	}
-</style>

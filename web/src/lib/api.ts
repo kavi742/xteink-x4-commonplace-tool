@@ -204,6 +204,37 @@ export interface ReadingStats {
 	articles_read?: { today: number; week: number; month: number; year: number; all_time: number };
 }
 
+export interface ReadingActivityDay {
+	date: string;
+	/** Forward progress that day, in pages; 0 for books with no page count. */
+	pages: number;
+	/** The same in percentage points, summed over books (articles excluded). */
+	percent: number;
+	books: number;
+}
+
+export interface ReadingActivityTotal {
+	pages: number;
+	percent: number;
+	days: number;
+}
+
+export interface ReadingActivity {
+	/** The server's local date, which the totals and the streak are measured from. */
+	today: string;
+	/** Only the days something was read, oldest first. */
+	days: ReadingActivityDay[];
+	streak: { current: number; longest: number };
+	totals: Record<'week' | 'month' | 'year' | 'all_time', ReadingActivityTotal>;
+	/** This year's most-read books. */
+	top_books: { title: string; slug: string; pages: number; percent: number; days: number }[];
+}
+
+/** Server-side counts behind navigation entries. A key is absent when it could not be read. */
+export type NavCounts = Partial<
+	Record<'books' | 'articles' | 'tbr' | 'highlights' | 'clippings' | 'review' | 'aliases' | 'trash', number>
+>;
+
 export interface BookReadingStats {
 	total_pages: number | null;
 	page_source: string | null;
@@ -760,7 +791,10 @@ function createApi(customFetch?: Fetch) {
 		readingLog: {
 			list: (limit = 100) => get<ProgressEntry[]>(`/api/reading-log?limit=${limit}`),
 			stats: () => get<ReadingStats>('/api/reading-stats'),
+			activity: () => get<ReadingActivity>('/api/reading-activity'),
 		},
+
+		navCounts: () => get<NavCounts>('/api/nav-counts'),
 
 		aliases: {
 			list: () => get<Alias[]>('/api/aliases'),

@@ -274,6 +274,10 @@ so covers stay on the server and are not synced to other devices.
 - `PUT /api/screenshots/{id}` — edit OCR correction / notes
 - `GET /api/reading-log` — reading progress history (each entry carries a page estimate)
 - `GET /api/reading-stats` — aggregate stats (percent + pages read, today/week/month)
+- `GET /api/reading-activity` — reading per calendar day across every book, with streaks,
+  period totals and the year's most-read books; copies of one book count as one
+- `GET /api/nav-counts` — counts shown beside navigation entries (highlights, clippings,
+  passages due for review, open TBR books, unmapped aliases, trash)
 - `GET`/`PUT /api/aliases` — hash → title mapping
 - `GET`/`POST`/`PUT`/`DELETE /api/tbr` — to-be-read list
 - `POST /api/paper/log`, `DELETE /api/paper/log/{id}`, `GET /api/paper/books`,

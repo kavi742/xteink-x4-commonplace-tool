@@ -117,6 +117,7 @@
 	.review-toggle button.active { background: var(--active-bg); border-color: var(--text-muted); }
 	.review-count { font-size: 12px; color: var(--text-muted); margin-bottom: .75rem; }
 	.review-card {
+		max-width: var(--passage-col);
 		padding: 1.25rem 1.4rem;
 		border: 1px solid var(--border);
 		border-left: 3px solid var(--mark-stroke);
@@ -125,6 +126,7 @@
 		margin-bottom: 1rem;
 	}
 	.review-text {
+		max-width: var(--measure);
 		font-family: var(--font-serif);
 		font-size: 17px;
 		line-height: 1.65;

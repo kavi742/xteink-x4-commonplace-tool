@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { NAV_GROUPS, groupFor, itemFor } from '$lib/nav';
+	import { NAV_GROUPS, countFor, groupFor, itemFor } from '$lib/nav';
 	import type { NavGroup } from '$lib/nav';
+	import type { NavCounts } from '$lib/api';
 
-	let { pathname }: { pathname: string } = $props();
+	let { pathname, counts }: { pathname: string; counts?: NavCounts } = $props();
 
 	let currentGroup = $derived(groupFor(pathname));
 	let current = $derived(itemFor(pathname));
@@ -11,6 +12,7 @@
 {#snippet links(group: NavGroup)}
 	<ul class="nav-links">
 		{#each group.items as item (item.href)}
+			{@const n = countFor(item, counts)}
 			<li>
 				<a
 					href={item.href}
@@ -18,7 +20,10 @@
 					aria-current={item === current ? 'page' : undefined}
 					data-sveltekit-reload={item.reload ? true : undefined}
 				>
-					{item.label}
+					<span>{item.label}</span>
+					{#if n !== null}
+						<span class="nav-count" title={item.countOf ? `${n} ${item.countOf}` : undefined}>{n}</span>
+					{/if}
 				</a>
 			</li>
 		{/each}
@@ -44,6 +49,8 @@
 
 <style>
 	.nav-group { margin-bottom: .6rem; }
+	.nav-group :global(.nav-links a) { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+	.nav-count { font-size: 11px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 	.nav-group :global(.nav-links) { margin-bottom: 0; }
 	.nav-group-label {
 		padding: 0 .5rem;

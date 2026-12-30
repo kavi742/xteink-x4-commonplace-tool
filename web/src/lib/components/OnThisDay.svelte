@@ -42,7 +42,7 @@
 {/if}
 
 <style>
-	.otd { margin-bottom: 1.75rem; }
+	.otd { margin-bottom: 1.75rem; max-width: var(--passage-col); }
 	.otd-year {
 		font-size: 13px;
 		font-weight: 600;
@@ -64,6 +64,6 @@
 		color: var(--text);
 	}
 	.otd-card:hover { border-color: var(--text-muted); border-left-color: var(--mark-bg); }
-	.otd-text { font-family: var(--font-serif); font-size: 14px; line-height: 1.5; }
+	.otd-text { max-width: var(--measure); font-family: var(--font-serif); font-size: 14px; line-height: 1.5; }
 	.otd-meta { font-size: 11px; color: var(--text-muted); }
 </style>

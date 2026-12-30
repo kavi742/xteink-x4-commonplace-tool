@@ -17,7 +17,7 @@
 	import UndoToast from '$lib/components/UndoToast.svelte';
 
 	let { children, data } = $props();
-	let { books } = $derived(data);
+	let { books, counts } = $derived(data);
 	let recentHighlights = $state<HighlightWithMeta[]>([]);
 
 	let notedCount = $state(0);
@@ -72,7 +72,7 @@
 				/>
 				<button type="submit" style="font-size:12px;padding:.3rem .5rem">↵</button>
 			</form>
-			<SidebarNav pathname={page.url.pathname} />
+			<SidebarNav pathname={page.url.pathname} {counts} />
 			<StatusWidget />
 		</div>
 		<div class="sidebar-scroll">

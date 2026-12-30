@@ -66,14 +66,14 @@ describe('navigation model', () => {
 		// A book page is a step down from Books, not a sibling of Articles.
 		expect(sectionFor('/books/Life-of-Pi')).toBeNull();
 		// Logging a paper book sits beside the log it adds to, on both pages.
-		expect(sectionFor('/log')?.items.map((i) => i.href)).toEqual(['/log', '/log/new']);
+		expect(sectionFor('/log')?.items.map((i) => i.href)).toEqual(['/log', '/stats', '/log/new']);
 		expect(sectionFor('/log/new')?.id).toBe('activity');
 	});
 
 	it('puts on More exactly what the bar does not open directly', () => {
 		const labels = moreGroups().flatMap((g) => g.items.map((i) => i.label));
 		expect(labels).toEqual([
-			'Articles', 'TBR', 'Clippings', 'Review', 'Log a paper book', 'Aliases', 'Trash', 'Logs',
+			'Articles', 'TBR', 'Clippings', 'Review', 'Stats', 'Log a paper book', 'Aliases', 'Trash', 'Logs',
 		]);
 	});
 });

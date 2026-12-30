@@ -639,6 +639,107 @@ def test_reading_stats_without_articles_is_unchanged(client, api_env):
 
 
 # ------------------------------------------------------------------ #
+# /api/reading-activity                                                #
+# ------------------------------------------------------------------ #
+
+def _seed_reading(api_env, doc_hash: str, title: str, pct: float, days_ago: int,
+                  total_pages: int = 200, kind: str = "book") -> None:
+    """One progress update at noon `days_ago` days back, for a book of `total_pages`."""
+    from datetime import timedelta
+    with sqlite3.connect(api_env["state_db"]) as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO document_aliases (hash, title, kind) VALUES (?,?,?)",
+            (doc_hash, title, kind),
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS book_pages ("
+            "title TEXT PRIMARY KEY, total_pages INTEGER NOT NULL, "
+            "source TEXT DEFAULT 'openlibrary', updated_at TIMESTAMP)"
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO book_pages (title, total_pages) VALUES (?,?)",
+            (title, total_pages),
+        )
+    noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    with sqlite3.connect(api_env["koreader_db"]) as conn:
+        conn.execute(
+            "INSERT INTO progress_updates (document, percentage, timestamp) VALUES (?,?,?)",
+            (doc_hash, pct, int((noon - timedelta(days=days_ago)).timestamp())),
+        )
+
+
+def test_reading_activity_counts_forward_progress_per_day(client, api_env):
+    _seed_reading(api_env, "h1", "Pastoral", 0.10, days_ago=1)
+    _seed_reading(api_env, "h1", "Pastoral", 0.25, days_ago=0)
+    # Flipping back to an earlier page is not reading.
+    _seed_reading(api_env, "h1", "Pastoral", 0.05, days_ago=0)
+
+    activity = client.get("/api/reading-activity").json()
+
+    assert [(d["pages"], d["percent"], d["books"]) for d in activity["days"]] == [
+        (20, 10.0, 1), (30, 15.0, 1),
+    ]
+    assert activity["streak"] == {"current": 2, "longest": 2}
+    assert activity["totals"]["all_time"] == {"pages": 50, "percent": 25.0, "days": 2}
+
+
+def test_reading_activity_measures_two_copies_of_a_book_as_one(client, api_env):
+    """A re-keyed file or a second device picks up where the first copy stopped."""
+    _seed_reading(api_env, "old-hash", "Life of Pi", 0.30, days_ago=3)
+    _seed_reading(api_env, "new-hash", "Life of Pi", 0.35, days_ago=0)
+
+    activity = client.get("/api/reading-activity").json()
+
+    assert [d["pages"] for d in activity["days"]] == [60, 10]
+    assert activity["totals"]["all_time"]["pages"] == 70
+    # Three days without reading ends the run.
+    assert activity["streak"] == {"current": 1, "longest": 1}
+
+
+def test_reading_activity_streak_survives_until_the_day_after(client, api_env):
+    for days_ago, pct in ((4, 0.1), (3, 0.2), (2, 0.3)):
+        _seed_reading(api_env, "h1", "Pastoral", pct, days_ago)
+    assert client.get("/api/reading-activity").json()["streak"] == {"current": 0, "longest": 3}
+
+    _seed_reading(api_env, "h1", "Pastoral", 0.4, days_ago=1)
+    assert client.get("/api/reading-activity").json()["streak"] == {"current": 4, "longest": 4}
+
+
+def test_reading_activity_articles_add_pages_but_no_percentage(client, api_env):
+    _seed_reading(api_env, "a1", "How to Do Nothing", 1.0, days_ago=0,
+                  total_pages=20, kind="article")
+
+    activity = client.get("/api/reading-activity").json()
+
+    assert activity["days"][0]["pages"] == 20
+    assert activity["days"][0]["percent"] == 0.0
+    assert activity["top_books"] == []
+
+
+def test_reading_activity_is_empty_without_progress(client):
+    activity = client.get("/api/reading-activity").json()
+    assert activity["days"] == []
+    assert activity["streak"] == {"current": 0, "longest": 0}
+
+
+# ------------------------------------------------------------------ #
+# /api/nav-counts                                                      #
+# ------------------------------------------------------------------ #
+
+def test_nav_counts_report_open_tbr_books_and_skip_what_cannot_be_read(client):
+    first = client.post("/api/tbr", json={"title": "Middlemarch"}).json()
+    client.post("/api/tbr", json={"title": "Neuromancer"})
+    client.put(f"/api/tbr/{first['id']}", json={"status": "done"})
+
+    counts = client.get("/api/nav-counts").json()
+
+    assert counts["tbr"] == 1
+    assert counts["clippings"] == 0
+    # This fixture has no highlights table: no number is better than a wrong one.
+    assert "highlights" not in counts
+
+
+# ------------------------------------------------------------------ #
 # Backward compatibility                                               #
 # ------------------------------------------------------------------ #
 

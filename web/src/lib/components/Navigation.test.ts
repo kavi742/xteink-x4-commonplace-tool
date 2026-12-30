@@ -54,6 +54,19 @@ describe('SidebarNav', () => {
 		]);
 	});
 
+	it('shows a count beside a link only when there is something to count', () => {
+		const { container } = render(SidebarNav, {
+			props: { pathname: '/books', counts: { highlights: 42, review: 3, trash: 0 } },
+		});
+		const text = (href: string) =>
+			container.querySelector(`a[href="${href}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
+
+		expect(text('/highlights')).toBe('Highlights 42');
+		expect(container.querySelector('a[href="/review"] .nav-count')).toHaveAttribute('title', '3 due');
+		expect(text('/trash')).toBe('Trash');
+		expect(text('/clippings')).toBe('Clippings');
+	});
+
 	it('sends the server log viewer through a full page load', () => {
 		const { container } = render(SidebarNav, { props: { pathname: '/books' } });
 		const logs = container.querySelector('a[href="/logs"]');
